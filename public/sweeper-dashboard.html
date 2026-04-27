@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sweeper Dashboard - Smart Waste Management</title>
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --secondary: #1e5e3a;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --text-light: #6b7280;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text-dark);
+        }
+
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 12px 5%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .container {
+            padding: 40px 5%;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: var(--white);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            text-align: center;
+        }
+
+        h2 { margin-top: 0; color: var(--primary); }
+
+        .form-group {
+            margin-bottom: 20px;
+            text-align: left;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .input-field {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+
+        .btn-green {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px;
+            width: 100%;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        .btn-green:hover { background: var(--secondary); }
+
+        .btn-green:disabled { background: #9ca3af; cursor: not-allowed; }
+
+        .btn-logout {
+            background: #ef4444;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        #msg-box {
+            display: none;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 15px;
+            font-size: 14px;
+        }
+        .success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+        .error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+        
+        #loading {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.9); z-index: 2000;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px; font-weight: bold; color: var(--text-dark);
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">Verifying Access...</div>
+
+    <header>
+        <div style="font-weight:bold;font-size:1.2rem;">🧹 Sweeper Dashboard</div>
+        <button class="btn-logout" id="logout-btn">Logout</button>
+    </header>
+
+    <div class="container">
+        <div class="card">
+            <h2>Raise Status Request</h2>
+            <p style="color: var(--text-light); font-size: 14px; margin-top: -10px; margin-bottom: 25px;">
+                Request admin to change the status for Bin: <strong id="bin-id-display" style="color:var(--text-dark);">...</strong>
+            </p>
+
+            <div id="msg-box"></div>
+
+            <form id="request-form">
+                <div class="form-group">
+                    <label>Bin Status Request</label>
+                    <select id="requested-status" class="input-field" required>
+                        <option value="Empty">Empty</option>
+                        <option value="Half Full">Half Full</option>
+                        <option value="Full">Full</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-green" id="submit-btn" disabled>Submit Request</button>
+            </form>
+        </div>
+    </div>
+
+    <script type="module">
+        import { auth, db } from './firebase-config.js';
+        import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const loadingOverlay = document.getElementById('loading');
+        const logoutBtn = document.getElementById('logout-btn');
+        const binIdDisplay = document.getElementById('bin-id-display');
+        const requestForm = document.getElementById('request-form');
+        const submitBtn = document.getElementById('submit-btn');
+        const msgBox = document.getElementById('msg-box');
+
+        let currentBinId = null;
+
+        function showMessage(msg, isError = false) {
+            msgBox.textContent = msg;
+            msgBox.className = isError ? 'error' : 'success';
+            msgBox.style.display = 'block';
+            setTimeout(() => { msgBox.style.display = 'none'; }, 5000);
+        }
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                window.location.href = '/login.html';
+                return;
+            }
+
+            // Verify email format: bin#id@swm.com
+            const emailMatch = user.email.match(/^bin([\w#]+)@swm\.com$/i);
+            if (emailMatch && emailMatch[1]) {
+                currentBinId = emailMatch[1];
+                binIdDisplay.textContent = currentBinId;
+                submitBtn.disabled = false;
+                loadingOverlay.style.display = 'none';
+            } else {
+                // Not a sweeper
+                window.location.href = '/';
+            }
+        });
+
+        logoutBtn.addEventListener('click', async () => {
+            await signOut(auth);
+            localStorage.removeItem('userEmail');
+            window.location.href = '/login.html';
+        });
+
+        requestForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if(!currentBinId) return;
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting...';
+            msgBox.style.display = 'none';
+
+            const status = document.getElementById('requested-status').value;
+
+            try {
+                await addDoc(collection(db, "alerts"), {
+                    binId: currentBinId,
+                    requestedStatus: status,
+                    userEmail: auth.currentUser.email,
+                    timestamp: serverTimestamp()
+                });
+                showMessage('Request submitted successfully!');
+                requestForm.reset();
+            } catch (error) {
+                console.error(error);
+                showMessage('Failed to submit request. Please try again.', true);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Submit Request';
+            }
+        });
+    </script>
+</body>
+</html>

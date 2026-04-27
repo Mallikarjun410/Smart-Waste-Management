@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Waste Management System</title>
+
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --secondary: #1e5e3a;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --text-light: #6b7280;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text-dark);
+        }
+
+        /* HEADER */
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 12px 5%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        nav {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        nav a {
+            color: white;
+            text-decoration: none;
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .admin-btn {
+            background: var(--secondary);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 5px 15px;
+            border-radius: 20px;
+            color: white;
+            cursor: pointer;
+        }
+
+        /* SLIDER */
+        .slider-container {
+            position: relative;
+            max-width: 100%;
+            margin: 20px 5%;
+            height: 400px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: var(--shadow);
+        }
+
+        .slide {
+            display: none;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            background-position: center;
+            position: absolute;
+            top: 0;
+            left: 0;
+            animation: fade 1s ease-in-out;
+        }
+
+        .slide.active {
+            display: block;
+        }
+
+        .slide-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(to right, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.3) 100%);
+        }
+
+        .slide-content {
+            position: relative;
+            z-index: 2;
+            padding: 60px;
+            color: white;
+            max-width: 600px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            height: 100%;
+            box-sizing: border-box;
+        }
+
+        .slide-badge {
+            background: var(--primary);
+            color: white;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            align-self: flex-start;
+            margin-bottom: 15px;
+            letter-spacing: 1px;
+        }
+
+        .slide-content h2 {
+            font-size: 2.8rem;
+            margin: 0 0 15px 0;
+            line-height: 1.2;
+        }
+
+        .slide-content p {
+            font-size: 1.1rem;
+            line-height: 1.6;
+            margin: 0 0 30px 0;
+            opacity: 0.9;
+        }
+
+        .slider-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border: none;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            font-size: 20px;
+            cursor: pointer;
+            z-index: 10;
+            transition: 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .slider-btn:hover {
+            background: rgba(255, 255, 255, 0.4);
+        }
+
+        .slider-btn.prev {
+            left: 20px;
+        }
+
+        .slider-btn.next {
+            right: 20px;
+        }
+
+        .slider-dots {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .dot-indicator {
+            height: 12px;
+            width: 12px;
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        .dot-indicator.active {
+            background: white;
+            transform: scale(1.2);
+        }
+
+        @keyframes fade {
+            from {
+                opacity: 0.4
+            }
+
+            to {
+                opacity: 1
+            }
+        }
+
+        .btn-green {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        /* GRID */
+        .container {
+            padding: 0 5% 40px 5%;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--white);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+        }
+
+        .main-col {
+            grid-column: span 3;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .side-col {
+            grid-column: span 1;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .full-width {
+            grid-column: span 2;
+        }
+
+        /* STATS */
+        .stat-card {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .stat-val {
+            font-size: 24px;
+            font-weight: 800;
+            display: block;
+        }
+
+        .stat-label {
+            font-size: 11px;
+            font-weight: bold;
+            color: var(--text-light);
+            text-transform: uppercase;
+        }
+
+        /* CHART */
+        .chart-box {
+            display: flex;
+            align-items: center;
+            gap: 30px;
+        }
+
+        canvas {
+            background: #fff;
+            border-radius: 50%;
+        }
+
+        /* LEGEND */
+        .legend-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px;
+            background: #f9fafb;
+            margin-bottom: 5px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        .dot {
+            height: 8px;
+            width: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+
+        /* LISTS */
+        .list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .list li {
+            padding: 12px 0;
+            border-bottom: 1px solid #eee;
+            font-size: 13px;
+        }
+
+        .map-placeholder {
+            height: 150px;
+            background: #e5e7eb;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #9ca3af;
+            font-style: italic;
+            margin-top: 15px;
+        }
+
+        /* RESPONSIVE */
+        @media(max-width:1024px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+
+            .main-col,
+            .side-col {
+                grid-column: span 1;
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <div style="font-weight:bold;font-size:1.2rem;cursor:pointer;" onclick="window.location.reload();">♻️ Smart Waste Management System</div>
+        <nav>
+            <a href="/map.html">Live Bin Status</a>
+            <a href="/routes.html">Collection Routes</a>
+            <button class="admin-btn" id="login-nav-btn" onclick="window.location.href='/login.html'">Sign In</button>
+            <button class="admin-btn" id="admin-nav-btn" onclick="window.location.href='/admin.html'"
+                style="display:none;background:#f59e0b;">Admin Panel</button>
+            <button class="admin-btn" id="logout-nav-btn" style="display:none;background:#ef4444;">Logout</button>
+        </nav>
+    </header>
+    <script>
+        {
+            const cachedEmail = localStorage.getItem('userEmail');
+            if (cachedEmail) {
+                if (/^bin[\w#]+@swm\.com$/.test(cachedEmail.toLowerCase())) {
+                    window.location.href = '/sweeper-dashboard.html';
+                } else if (/^driver[\w#]+@swm\.com$/.test(cachedEmail.toLowerCase())) {
+                    window.location.href = '/driver-dashboard.html';
+                } else if (cachedEmail.toLowerCase().endsWith('@gmail.com')) {
+                    window.location.href = '/user-dashboard.html';
+                }
+                document.getElementById('login-nav-btn').style.display = 'none';
+                document.getElementById('logout-nav-btn').style.display = 'inline-block';
+                if (cachedEmail.toLowerCase().endsWith('@admin.com')) {
+                    document.getElementById('admin-nav-btn').style.display = 'inline-block';
+                }
+            }
+        }
+    </script>
+
+    <!-- OBJECTIVES SLIDER -->
+    <div class="slider-container" id="slider">
+        <!-- Slide 1 -->
+        <div class="slide active"
+            style="background-image: url('https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=1200&q=80');">
+            <div class="slide-overlay"></div>
+            <div class="slide-content">
+                <span class="slide-badge" style="background:#3b82f6;">Primary Objective</span>
+                <h2>Smart Waste Management</h2>
+                <p>The platform allows efficient monitoring, updating, and management of garbage bin status through a centralized platform, helping authorities ensure timely waste collection and maintain cleaner surroundings.</p>
+                <div></div>
+            </div>
+        </div>
+        <!-- Slide 2 -->
+        <div class="slide"
+            style="background-image: url('https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&w=1200&q=80');">
+            <div class="slide-overlay"></div>
+            <div class="slide-content">
+                <span class="slide-badge" style="background:#f59e0b;">Worker Empowerment</span>
+                <h2>Real-Time Updates</h2>
+                <p>Enable real-time manual bin status updates by workers</p>
+                <div><button class="btn-green" onclick="window.location.href='/map.html'">View Live Status</button>
+                </div>
+            </div>
+        </div>
+        <!-- Slide 3 -->
+        <div class="slide"
+            style="background-image: url('https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=80');">
+            <div class="slide-overlay"></div>
+            <div class="slide-content">
+                <span class="slide-badge" style="background:#8b5cf6;">Data Intelligence</span>
+                <h2>Analytical Planning</h2>
+                <p>Generate analytical reports and zone-wise data to support better planning of waste collection.<br>Support scalable expansion so the system can be used across multiple wards or cities in the future.</p>
+                <div><button class="btn-green" onclick="window.location.href='/routes.html'">Track Routes</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <button class="slider-btn prev" onclick="moveSlide(-1)">&#10094;</button>
+        <button class="slider-btn next" onclick="moveSlide(1)">&#10095;</button>
+        <div class="slider-dots">
+            <span class="dot-indicator active" onclick="currentSlide(0)"></span>
+            <span class="dot-indicator" onclick="currentSlide(1)"></span>
+            <span class="dot-indicator" onclick="currentSlide(2)"></span>
+        </div>
+    </div>
+
+    <!-- Modal for Get Started -->
+    <div id="action-modal"
+        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
+        <div style="background:white; padding:30px; border-radius:12px; width:400px; max-width:90%;">
+            <h2 style="margin-top:0; color:var(--primary);">Quick Actions</h2>
+            <p>Would you like to schedule a pickup or report a full bin manually?</p>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px;">
+                <button class="btn-green" onclick="showMsgModal('Pickup scheduled successfully!')">🚚 Schedule Pickup</button>
+                <button class="btn-green" style="background:#ef4444;" onclick="showMsgModal('Bin reported as full!')">🔴 Report Full Bin</button>
+                <button class="btn-green" style="background:#3b82f6;" onclick="window.location.href='/add-bin.html'">📍 Add New Bin Location</button>
+                <button class="btn-green" style="background:var(--text-light);"
+                    onclick="document.getElementById('action-modal').style.display='none'">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Message Modal -->
+    <div id="msg-modal"
+        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:2000; align-items:center; justify-content:center;">
+        <div style="background:white; padding:30px; border-radius:12px; width:400px; max-width:90%; text-align:center;">
+            <h2 style="margin-top:0; color:var(--primary);">Success!</h2>
+            <p id="msg-modal-text" style="margin-bottom:20px;"></p>
+            <button class="btn-green" onclick="document.getElementById('msg-modal').style.display='none'">Close</button>
+        </div>
+    </div>
+
+    <div class="container">
+
+        <!-- STATS -->
+        <div class="card stat-card">
+            <span style="font-size:30px">🗑️</span>
+            <div>
+                <span class="stat-label">Total Bins</span>
+                <span class="stat-val" id="total-bins-val">0</span>
+            </div>
+        </div>
+
+        <div class="card stat-card">
+            <span style="font-size:30px">🔴</span>
+            <div>
+                <span class="stat-label">Full Bins</span>
+                <span class="stat-val" id="full-bins-val" style="color:#ef4444">0</span>
+            </div>
+        </div>
+
+        <div class="card stat-card">
+            <span style="font-size:30px">🚚</span>
+            <div>
+                <span class="stat-label">Pickups Today</span>
+                <span class="stat-val" id="pickups-today-val" style="color:#22c55e">0</span>
+            </div>
+        </div>
+
+        <div class="card stat-card" style="cursor:pointer;" onclick="window.location.href='/alerts.html'">
+            <span style="font-size:30px">🔔</span>
+            <div>
+                <span class="stat-label">Alerts</span>
+                <span class="stat-val" id="alert-bins-val" style="color:#f59e0b">0</span>
+            </div>
+        </div>
+
+        <!-- MAIN -->
+        <div class="main-col">
+
+            <div class="card full-width">
+                <h3>Bin Status Overview</h3>
+
+                <div class="chart-box" style="display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:20px;">
+                    <canvas id="pieChart" width="200" height="200"></canvas>
+
+                    <div style="flex:1" id="pie-legend">
+                        <div class="legend-item" style="position:relative; overflow:hidden; padding:5px; border-radius:4px; z-index:1;">
+                            <div id="bg-empty" style="position:absolute; top:0; left:0; height:100%; width:0%; background:rgba(34,197,94,0.3); z-index:-1; transition:width 0.5s ease-in-out;"></div>
+                            <span><span class="dot" style="background:#22c55e"></span>Empty</span><b id="pie-empty">0%</b>
+                        </div>
+                        <div class="legend-item" style="position:relative; overflow:hidden; padding:5px; border-radius:4px; z-index:1;">
+                            <div id="bg-half" style="position:absolute; top:0; left:0; height:100%; width:0%; background:rgba(250,204,21,0.3); z-index:-1; transition:width 0.5s ease-in-out;"></div>
+                            <span><span class="dot" style="background:#facc15"></span>Half Full</span><b id="pie-half">0%</b>
+                        </div>
+                        <div class="legend-item" style="position:relative; overflow:hidden; padding:5px; border-radius:4px; z-index:1;">
+                            <div id="bg-full" style="position:absolute; top:0; left:0; height:100%; width:0%; background:rgba(239,68,68,0.3); z-index:-1; transition:width 0.5s ease-in-out;"></div>
+                            <span><span class="dot" style="background:#ef4444"></span>Full</span><b id="pie-full">0%</b>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+
+        </div>
+
+        <!-- SIDE -->
+        <div class="side-col">
+
+            <div class="card">
+                <h3>Live Updates</h3>
+                <ul class="list" id="live-updates-list">
+                    <li>Loading...</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h3>Recent Activity</h3>
+                <ul class="list" id="activity-list">
+                    <li>Loading activities...</li>
+                </ul>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+        function renderPieChart(emptyCount, halfCount, fullCount) {
+            const totalBins = emptyCount + halfCount + fullCount;
+            if(totalBins === 0) return;
+            
+            const pEmpty = Math.round((emptyCount/totalBins)*100);
+            const pHalf = Math.round((halfCount/totalBins)*100);
+            const pFull = Math.round((fullCount/totalBins)*100);
+
+            // Update Legends
+            const pe = document.getElementById('pie-empty');
+            if(pe) pe.innerText = pEmpty + '%';
+            
+            const ph = document.getElementById('pie-half');
+            if(ph) ph.innerText = pHalf + '%';
+            
+            const pf = document.getElementById('pie-full');
+            if(pf) pf.innerText = pFull + '%';
+
+            // Update Progress Backgrounds
+            const bgEmpty = document.getElementById('bg-empty');
+            if(bgEmpty) bgEmpty.style.width = pEmpty + '%';
+            
+            const bgHalf = document.getElementById('bg-half');
+            if(bgHalf) bgHalf.style.width = pHalf + '%';
+
+            const bgFull = document.getElementById('bg-full');
+            if(bgFull) bgFull.style.width = pFull + '%';
+
+            const data = [emptyCount, halfCount, fullCount];
+            const colors = ["#22c55e", "#facc15", "#ef4444"];
+            const labels = [pEmpty + "%", pHalf + "%", pFull + "%"];
+
+            const canvas = document.getElementById("pieChart");
+            if(!canvas) return;
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+            let total = data.reduce((a, b) => a + b, 0);
+            let startAngle = 0;
+
+            data.forEach((value, index) => {
+                if(value === 0) return;
+                let sliceAngle = (value / total) * 2 * Math.PI;
+                ctx.beginPath();
+                ctx.moveTo(100, 100);
+                ctx.arc(100, 100, 100, startAngle, startAngle + sliceAngle);
+                ctx.closePath();
+                ctx.fillStyle = colors[index];
+                ctx.fill();
+
+                /* TEXT */
+                let midAngle = startAngle + sliceAngle / 2;
+                let x = 100 + 60 * Math.cos(midAngle);
+                let y = 100 + 60 * Math.sin(midAngle);
+                ctx.fillStyle = index == 1 ? "#000" : "#fff";
+                ctx.font = "bold 14px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText(labels[index], x, y);
+
+                startAngle += sliceAngle;
+            });
+        }
+
+    </script>
+
+    <script type="module">
+        import { auth, db } from './firebase-config.js';
+        import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { doc, getDoc, collection, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const loginNavBtn = document.getElementById('login-nav-btn');
+        const adminNavBtn = document.getElementById('admin-nav-btn');
+        const logoutNavBtn = document.getElementById('logout-nav-btn');
+        const actionModal = document.getElementById('action-modal');
+
+        let currentUser = null;
+
+        // Firebase Realtime Listener for Bins
+        const unsubscribeBins = onSnapshot(collection(db, "bins"), (snapshot) => {
+            let emptyCount = 0;
+            let halfCount = 0;
+            let fullCount = 0;
+            let totalBins = 0;
+            const liveUpdatesList = document.getElementById('live-updates-list');
+            if(liveUpdatesList) liveUpdatesList.innerHTML = '';
+
+            snapshot.forEach(docSnap => {
+                const raw = docSnap.data();
+                const binId = raw.binId || raw.id || "Unknown";
+                const locationLabel = raw.locationLabel || "";
+                const statusStr = (raw.status || "Empty").toLowerCase();
+
+                totalBins++;
+                
+                let color = "#22c55e"; // empty
+                let label = "Empty";
+                if(statusStr === "full") { 
+                    fullCount++; 
+                    color = "#ef4444"; 
+                    label = "Full";
+                } else if(statusStr === "half full" || statusStr === "half-full") { 
+                    halfCount++; 
+                    color = "#facc15"; 
+                    label = "Half Full";
+                } else {
+                    emptyCount++;
+                }
+
+                if(label !== "Empty" && liveUpdatesList) {
+                    const li = document.createElement("li");
+                    const locLabel = locationLabel ? ` (${locationLabel})` : "";
+                    li.innerHTML = `<span class="dot" style="background:${color}"></span><b> Bin ${binId}${locLabel}:</b> ${label}`;
+                    liveUpdatesList.appendChild(li);
+                }
+            });
+
+            const totalBinsVal = document.getElementById('total-bins-val');
+            if(totalBinsVal) totalBinsVal.innerText = totalBins;
+            
+            const fullBinsVal = document.getElementById('full-bins-val');
+            if(fullBinsVal) fullBinsVal.innerText = fullCount;
+            
+            if(liveUpdatesList && liveUpdatesList.innerHTML === '') {
+                liveUpdatesList.innerHTML = '<li>All bins are currently empty!</li>';
+            }
+
+            if(typeof renderPieChart === 'function') {
+                renderPieChart(emptyCount, halfCount, fullCount);
+            }
+        });
+        
+        const unsubscribeAlerts = onSnapshot(collection(db, "alerts"), (snapshot) => {
+            let alertCount = 0;
+            snapshot.forEach(() => {
+                alertCount++;
+            });
+            const alertBinsVal = document.getElementById('alert-bins-val');
+            if(alertBinsVal) alertBinsVal.innerText = alertCount;
+        });
+
+        const unsubscribeActivities = onSnapshot(query(collection(db, "activities"), orderBy("timestamp", "desc"), limit(10)), (snapshot) => {
+            const activityList = document.getElementById('activity-list');
+            if (!activityList) return;
+            activityList.innerHTML = '';
+            if (snapshot.empty) {
+                activityList.innerHTML = '<li style="color:var(--text-light);font-style:italic;">No recent activity.</li>';
+                return;
+            }
+            snapshot.forEach(docSnap => {
+                const act = docSnap.data();
+                const li = document.createElement('li');
+                li.textContent = act.message || 'Unknown activity';
+                activityList.appendChild(li);
+            });
+        }, (err) => {
+            console.error("Activities error:", err);
+            const activityList = document.getElementById('activity-list');
+            if (activityList && err.message.includes("index")) {
+                activityList.innerHTML = '<li style="color:#ef4444;font-size:12px;">Indexes building...</li>';
+                
+                // Fallback Without orderBy
+                onSnapshot(collection(db, "activities"), fallbackSnap => {
+                    activityList.innerHTML = '';
+                    const arr = [];
+                    fallbackSnap.forEach(d => arr.push(d.data()));
+                    arr.sort((a,b) => (b.timestamp?.toMillis()||0) - (a.timestamp?.toMillis()||0));
+                    arr.slice(0,10).forEach(act => {
+                        const li = document.createElement('li');
+                        li.textContent = act.message || 'Unknown activity';
+                        activityList.appendChild(li);
+                    });
+                });
+            }
+        });
+
+        // Pickups Today Counter
+        const startOfDay = new Date();
+        startOfDay.setHours(0, 0, 0, 0);
+
+        const unsubscribePickups = onSnapshot(collection(db, "activities"), (snapshot) => {
+            let pickupsCount = 0;
+            snapshot.forEach(docSnap => {
+                const act = docSnap.data();
+                if(act.timestamp && act.timestamp.toMillis() >= startOfDay.getTime() && act.message && act.message.includes("Collected")) {
+                    pickupsCount++;
+                }
+            });
+            const putv = document.getElementById('pickups-today-val');
+            if(putv) putv.innerText = pickupsCount;
+        });
+
+        window.addEventListener('beforeunload', () => { 
+            if (unsubscribeBins) unsubscribeBins(); 
+            if (unsubscribeAlerts) unsubscribeAlerts();
+            if (unsubscribeActivities) unsubscribeActivities();
+            if (unsubscribePickups) unsubscribePickups();
+        });
+
+        onAuthStateChanged(auth, async (user) => {
+            currentUser = user;
+            if (user) {
+                localStorage.setItem('userEmail', user.email);
+                if (/^bin[\w#]+@swm\.com$/.test(user.email.toLowerCase())) {
+                    window.location.href = '/sweeper-dashboard.html';
+                } else if (/^driver[\w#]+@swm\.com$/.test(user.email.toLowerCase())) {
+                    window.location.href = '/driver-dashboard.html';
+                } else if (user.email.toLowerCase().endsWith('@gmail.com')) {
+                    window.location.href = '/user-dashboard.html';
+                }
+                // Logged in
+                loginNavBtn.style.display = 'none';
+                logoutNavBtn.style.display = 'inline-block';
+
+                // Determine role based on email
+                if (user.email && user.email.toLowerCase().endsWith('@admin.com')) {
+                    adminNavBtn.style.display = 'inline-block';
+                } else {
+                    adminNavBtn.style.display = 'none';
+                }
+            } else {
+                localStorage.removeItem('userEmail');
+                // Not logged in
+                loginNavBtn.style.display = 'inline-block';
+                loginNavBtn.textContent = 'Sign In';
+                logoutNavBtn.style.display = 'none';
+                adminNavBtn.style.display = 'none';
+            }
+        });
+
+        logoutNavBtn.addEventListener('click', async () => {
+            await signOut(auth);
+            window.location.reload();
+        });
+
+        // We need to fetch the button dynamically since it might be re-rendered or multiple exist
+        document.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'get-started-btn') {
+                if (currentUser || localStorage.getItem('userEmail')) {
+                    actionModal.style.display = 'flex';
+                } else {
+                    window.location.href = '/login.html';
+                }
+            }
+        });
+
+        // Slider Logic
+        let slideIndex = 0;
+        const slides = document.querySelectorAll('.slide');
+        const dots = document.querySelectorAll('.dot-indicator');
+
+        function showMsgModal(msg) {
+            document.getElementById('action-modal').style.display = 'none';
+            document.getElementById('msg-modal-text').textContent = msg;
+            document.getElementById('msg-modal').style.display = 'flex';
+        }
+
+        function showSlide(n) {
+            slides.forEach(s => s.classList.remove('active'));
+            dots.forEach(d => d.classList.remove('active'));
+
+            slideIndex = n;
+            if (slideIndex >= slides.length) slideIndex = 0;
+            if (slideIndex < 0) slideIndex = slides.length - 1;
+
+            slides[slideIndex].classList.add('active');
+            dots[slideIndex].classList.add('active');
+        }
+
+        window.moveSlide = function (step) {
+            showSlide(slideIndex + step);
+        }
+
+        window.currentSlide = function (n) {
+            showSlide(n);
+        }
+
+        // Auto-advance removed as per user request
+
+
+    </script>
+</body>
+
+</html>

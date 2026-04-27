@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Alerts - Smart Waste Management</title>
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --text-light: #6b7280;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text-dark);
+        }
+
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 12px 5%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        nav { display: flex; gap: 20px; align-items: center; }
+        nav a { color: white; text-decoration: none; font-size: 14px; opacity: 0.9; }
+
+        .container {
+            padding: 40px 5%;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: var(--white);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+        }
+
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e5e7eb; }
+        th { color: var(--text-light); font-weight: 600; }
+
+        .btn-green {
+            background: #2d8a57; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+        
+        .btn-delete {
+            background: #ef4444; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+
+        .badge {
+            padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; background: #e5e7eb;
+        }
+        
+        .badge-full { background: #fee2e2; color: #ef4444; }
+        .badge-half { background: #fef08a; color: #a16207; }
+        .badge-empty { background: #dcfce7; color: #166534; }
+
+        #loading {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.9); z-index: 2000;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px; font-weight: bold; color: var(--text-dark);
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">Verifying Access...</div>
+
+    <header>
+        <div style="font-weight: bold; font-size: 1.2rem">🔔 Alerts Panel</div>
+        <nav>
+            <a href="/">Dashboard</a>
+            <a href="/map.html">Live Bin Status</a>
+            <a href="/admin.html">Admin Panel</a>
+            <button class="btn-delete" id="logout-btn" style="margin-left: 15px">Logout</button>
+        </nav>
+    </header>
+
+    <div class="container">
+        <div class="card">
+            <h2 style="margin-top: 0; color:var(--primary);">Pending Bin Status Requests</h2>
+            <p style="color:var(--text-light); font-size:14px;">Review requests from sweepers. Delete them once acknowledged or acted upon.</p>
+            
+            <div style="overflow-x: auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date / Time</th>
+                            <th>Bin ID</th>
+                            <th>Requested Status</th>
+                            <th>Email</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="alerts-table-body">
+                        <tr><td colspan="5" style="text-align:center;">Loading alerts...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { auth, db } from './firebase-config.js';
+        import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { collection, doc, deleteDoc, updateDoc, setDoc, addDoc, serverTimestamp, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const loadingOverlay = document.getElementById('loading');
+        const logoutBtn = document.getElementById('logout-btn');
+        const alertsTableBody = document.getElementById('alerts-table-body');
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                window.location.href = '/login.html';
+                return;
+            }
+
+            if (user.email && user.email.toLowerCase().endsWith("@admin.com")) {
+                loadingOverlay.style.display = "none";
+                setupAlertsListener();
+            } else {
+                window.location.href = '/';
+            }
+        });
+
+        logoutBtn.addEventListener("click", async () => {
+            localStorage.removeItem('userEmail');
+            await signOut(auth);
+            window.location.href = "/login.html";
+        });
+
+        function formatDateTime(timestamp) {
+            if (!timestamp) return 'Just now';
+            const date = timestamp.toDate();
+            return date.toLocaleString();
+        }
+
+        function getBadgeClass(status) {
+            if (status === 'Full') return 'badge-full';
+            if (status === 'Half Full') return 'badge-half';
+            if (status === 'Empty') return 'badge-empty';
+            return '';
+        }
+
+        function setupAlertsListener() {
+            const alertsQuery = query(collection(db, "alerts"), orderBy("timestamp", "desc"));
+            
+            onSnapshot(alertsQuery, (snapshot) => {
+                alertsTableBody.innerHTML = '';
+                
+                if (snapshot.empty) {
+                    alertsTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#6b7280;padding:20px;">No pending alerts at the moment.</td></tr>';
+                    return;
+                }
+
+                snapshot.forEach((docSnap) => {
+                    const alert = docSnap.data();
+                    const tr = document.createElement("tr");
+                    
+                    const timeStr = formatDateTime(alert.timestamp);
+                    const bClass = getBadgeClass(alert.requestedStatus);
+                    
+                    let actionHtml = '';
+                    if (alert.isAddBinRequest || alert.isTimingRequest) {
+                        const isTiming = alert.isTimingRequest;
+                        const approveClass = isTiming ? 'approve-timing-btn' : 'approve-alert-btn';
+                        const dismissClass = isTiming ? 'dismiss-timing-btn' : 'dismiss-bin-alert-btn';
+                        const btnText = isTiming ? 'Approve Pickup' : 'Approve Bin';
+                        actionHtml = `
+                            <button class="btn-green ${approveClass}" data-id="${docSnap.id}" data-email="${alert.userEmail || ''}" data-bin="${alert.binId || ''}" data-loc="${alert.locationDetails || ''}">${btnText}</button>
+                            <button class="btn-delete ${dismissClass}" data-id="${docSnap.id}" data-email="${alert.userEmail || ''}" style="margin-left: 5px;">Dismiss</button>
+                        `;
+                    } else {
+                        actionHtml = `
+                            <button class="btn-delete delete-alert-btn" data-id="${docSnap.id}">Dismiss / Delete</button>
+                        `;
+                    }
+
+                    tr.innerHTML = `
+                        <td>${timeStr}</td>
+                        <td style="font-weight:bold;">${alert.binId}</td>
+                        <td><span class="badge ${bClass}">${alert.requestedStatus}</span></td>
+                        <td style="color:var(--text-light);">${alert.userEmail}</td>
+                        <td>${actionHtml}</td>
+                    `;
+                    alertsTableBody.appendChild(tr);
+                });
+
+                // Attach delete listeners
+                document.querySelectorAll('.delete-alert-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        if (confirm('Are you sure you want to dismiss this alert?')) {
+                            try {
+                                await deleteDoc(doc(db, "alerts", alertId));
+                            } catch (err) {
+                                console.error('Error deleting alert:', err);
+                                alert('Error dismissing alert.');
+                            }
+                        }
+                    });
+                });
+
+                // Attach approve listeners
+                document.querySelectorAll('.approve-alert-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        const locString = e.target.getAttribute('data-loc') || "";
+                        
+                        const newBinId = prompt("Enter a new Bin ID for this approved request:", "BIN-");
+                        if (!newBinId) return;
+                        
+                        let lat = null, lng = null;
+                        const match = locString.match(/Lat:\s*([0-9.-]+),\s*Lng:\s*([0-9.-]+)/i);
+                        if (match) {
+                            lat = parseFloat(match[1]);
+                            lng = parseFloat(match[2]);
+                        }
+
+                        try {
+                            const binData = {
+                                binId: newBinId,
+                                status: "Empty",
+                                locationLabel: locString,
+                                createdAt: serverTimestamp()
+                            };
+                            if (lat !== null && !isNaN(lat)) binData.latitude = lat;
+                            if (lng !== null && !isNaN(lng)) binData.longitude = lng;
+
+                            await setDoc(doc(db, "bins", newBinId), binData);
+
+                            if (userEmail) {
+                                await addDoc(collection(db, "user_notifications"), {
+                                    userEmail: userEmail,
+                                    message: `Your request for a new bin has been APPROVED! Bin ID: ${newBinId}.`,
+                                    type: "success",
+                                    timestamp: serverTimestamp()
+                                });
+                            }
+
+                            await deleteDoc(doc(db, "alerts", alertId));
+                            alert("Bin created and user notified.");
+                        } catch (err) {
+                            console.error('Error approving alert:', err);
+                            alert('Error approving request.');
+                        }
+                    });
+                });
+
+                // Attach dismiss listeners for bin requests
+                document.querySelectorAll('.dismiss-bin-alert-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        if (confirm('Are you sure you want to dismiss and deny this request?')) {
+                            try {
+                                if (userEmail) {
+                                    await addDoc(collection(db, "user_notifications"), {
+                                        userEmail: userEmail,
+                                        message: "Your request for a new bin was DENIED by the administration.",
+                                        type: "error",
+                                        timestamp: serverTimestamp()
+                                    });
+                                }
+                                await deleteDoc(doc(db, "alerts", alertId));
+                            } catch (err) {
+                                console.error('Error dismissing bin request:', err);
+                                alert('Error dismissing alert.');
+                            }
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.approve-timing-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        const binId = e.target.getAttribute('data-bin');
+                        
+                        try {
+                            await addDoc(collection(db, "active_dispatches"), {
+                                routeId: "Custom: Bin " + binId,
+                                dispatchedAt: serverTimestamp(),
+                                dispatchedBy: "admin (Approved Custom Pickup)"
+                            });
+
+                            if (userEmail) {
+                                await addDoc(collection(db, "user_notifications"), {
+                                    userEmail: userEmail,
+                                    message: `Your Custom Pickup for Bin ${binId} has been APPROVED. A driver has been dispatched.`,
+                                    type: "success",
+                                    timestamp: serverTimestamp()
+                                });
+                            }
+
+                            await deleteDoc(doc(db, "alerts", alertId));
+                            alert("Pickup approved and driver dispatched.");
+                        } catch (err) {
+                            console.error('Error approving custom pickup:', err);
+                            alert('Error approving request.');
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.dismiss-timing-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        if (confirm('Are you sure you want to dismiss and deny this pickup request?')) {
+                            try {
+                                if (userEmail) {
+                                    await addDoc(collection(db, "user_notifications"), {
+                                        userEmail: userEmail,
+                                        message: "Your Custom Pickup request was DENIED.",
+                                        type: "error",
+                                        timestamp: serverTimestamp()
+                                    });
+                                }
+                                await deleteDoc(doc(db, "alerts", alertId));
+                            } catch (err) {
+                                console.error('Error dismissing pickup request:', err);
+                                alert('Error dismissing alert.');
+                            }
+                        }
+                    });
+                });
+
+            }, (error) => {
+                console.error("Error listening to alerts: ", error);
+                // Fallback rendering in case index is missing for orderBy timestamp
+                if(error.message && error.message.includes('index')) {
+                     alertsTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#ef4444;padding:20px;">Fetching without order by timestamp. Creating index might be required.</td></tr>';
+                     fallbackfetch();
+                }
+            });
+        }
+        
+        function fallbackfetch() {
+             onSnapshot(collection(db, "alerts"), (snapshot) => {
+                alertsTableBody.innerHTML = '';
+                if (snapshot.empty) {
+                    alertsTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#6b7280;padding:20px;">No pending alerts at the moment.</td></tr>';
+                    return;
+                }
+                
+                const alerts = [];
+                snapshot.forEach(d => alerts.push({id: d.id, ...d.data()}));
+                // Try manual client-side sorting just in case
+                alerts.sort((a,b) => {
+                    const ta = a.timestamp ? a.timestamp.toMillis() : 0;
+                    const tb = b.timestamp ? b.timestamp.toMillis() : 0;
+                    return tb - ta; 
+                });
+
+                alerts.forEach((alert) => {
+                    const tr = document.createElement("tr");
+                    const timeStr = formatDateTime(alert.timestamp);
+                    const bClass = getBadgeClass(alert.requestedStatus);
+                    
+                    let actionHtml = '';
+                    if (alert.isAddBinRequest || alert.isTimingRequest) {
+                        const isTiming = alert.isTimingRequest;
+                        const approveClass = isTiming ? 'approve-timing-btn' : 'approve-alert-btn';
+                        const dismissClass = isTiming ? 'dismiss-timing-btn' : 'dismiss-bin-alert-btn';
+                        const btnText = isTiming ? 'Approve Pickup' : 'Approve Bin';
+                        actionHtml = `
+                            <button class="btn-green ${approveClass}" data-id="${alert.id}" data-email="${alert.userEmail || ''}" data-bin="${alert.binId || ''}" data-loc="${alert.locationDetails || ''}">${btnText}</button>
+                            <button class="btn-delete ${dismissClass}" data-id="${alert.id}" data-email="${alert.userEmail || ''}" style="margin-left: 5px;">Dismiss</button>
+                        `;
+                    } else {
+                        actionHtml = `
+                            <button class="btn-delete delete-alert-btn" data-id="${alert.id}">Dismiss / Delete</button>
+                        `;
+                    }
+
+                    tr.innerHTML = `
+                        <td>${timeStr}</td>
+                        <td style="font-weight:bold;">${alert.binId}</td>
+                        <td><span class="badge ${bClass}">${alert.requestedStatus}</span></td>
+                        <td style="color:var(--text-light);">${alert.userEmail}</td>
+                        <td>${actionHtml}</td>
+                    `;
+                    alertsTableBody.appendChild(tr);
+                });
+
+                document.querySelectorAll('.delete-alert-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        if (confirm('Are you sure you want to dismiss this alert?')) {
+                            try {
+                                await deleteDoc(doc(db, "alerts", alertId));
+                            } catch (err) {
+                                console.error('Error deleting alert:', err);
+                                alert('Error dismissing alert.');
+                            }
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.approve-alert-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        const locString = e.target.getAttribute('data-loc') || "";
+                        
+                        const newBinId = prompt("Enter a new Bin ID for this approved request:", "BIN-");
+                        if (!newBinId) return;
+                        
+                        let lat = null, lng = null;
+                        const match = locString.match(/Lat:\s*([0-9.-]+),\s*Lng:\s*([0-9.-]+)/i);
+                        if (match) {
+                            lat = parseFloat(match[1]);
+                            lng = parseFloat(match[2]);
+                        }
+
+                        try {
+                            const binData = {
+                                binId: newBinId,
+                                status: "Empty",
+                                locationLabel: locString,
+                                createdAt: serverTimestamp()
+                            };
+                            if (lat !== null && !isNaN(lat)) binData.latitude = lat;
+                            if (lng !== null && !isNaN(lng)) binData.longitude = lng;
+
+                            await setDoc(doc(db, "bins", newBinId), binData);
+
+                            if (userEmail) {
+                                await addDoc(collection(db, "user_notifications"), {
+                                    userEmail: userEmail,
+                                    message: `Your request for a new bin has been APPROVED! Bin ID: ${newBinId}.`,
+                                    type: "success",
+                                    timestamp: serverTimestamp()
+                                });
+                            }
+
+                            await deleteDoc(doc(db, "alerts", alertId));
+                            alert("Bin created and user notified.");
+                        } catch (err) {
+                            console.error('Error approving alert:', err);
+                            alert('Error approving request.');
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.dismiss-bin-alert-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        if (confirm('Are you sure you want to dismiss and deny this request?')) {
+                            try {
+                                if (userEmail) {
+                                    await addDoc(collection(db, "user_notifications"), {
+                                        userEmail: userEmail,
+                                        message: "Your request for a new bin was DENIED by the administration.",
+                                        type: "error",
+                                        timestamp: serverTimestamp()
+                                    });
+                                }
+                                await deleteDoc(doc(db, "alerts", alertId));
+                            } catch (err) {
+                                console.error('Error dismissing bin request:', err);
+                                alert('Error dismissing alert.');
+                            }
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.approve-timing-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        const binId = e.target.getAttribute('data-bin');
+                        
+                        try {
+                            await addDoc(collection(db, "active_dispatches"), {
+                                routeId: "Custom: Bin " + binId,
+                                dispatchedAt: serverTimestamp(),
+                                dispatchedBy: "admin (Approved Custom Pickup)"
+                            });
+
+                            if (userEmail) {
+                                await addDoc(collection(db, "user_notifications"), {
+                                    userEmail: userEmail,
+                                    message: `Your Custom Pickup for Bin ${binId} has been APPROVED. A driver has been dispatched.`,
+                                    type: "success",
+                                    timestamp: serverTimestamp()
+                                });
+                            }
+
+                            await deleteDoc(doc(db, "alerts", alertId));
+                            alert("Pickup approved and driver dispatched.");
+                        } catch (err) {
+                            console.error('Error approving custom pickup:', err);
+                            alert('Error approving request.');
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.dismiss-timing-btn').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        const alertId = e.target.getAttribute('data-id');
+                        const userEmail = e.target.getAttribute('data-email');
+                        if (confirm('Are you sure you want to dismiss and deny this pickup request?')) {
+                            try {
+                                if (userEmail) {
+                                    await addDoc(collection(db, "user_notifications"), {
+                                        userEmail: userEmail,
+                                        message: "Your Custom Pickup request was DENIED.",
+                                        type: "error",
+                                        timestamp: serverTimestamp()
+                                    });
+                                }
+                                await deleteDoc(doc(db, "alerts", alertId));
+                            } catch (err) {
+                                console.error('Error dismissing pickup request:', err);
+                                alert('Error dismissing alert.');
+                            }
+                        }
+                    });
+                });
+
+             });
+        }
+    </script>
+</body>
+</html>

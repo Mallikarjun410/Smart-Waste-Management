@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Admin Panel - Smart Waste Management</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <style>
+      :root {
+        --primary: #2d8a57;
+        --secondary: #1e5e3a;
+        --bg: #f3f4f6;
+        --text-dark: #1f2937;
+        --text-light: #6b7280;
+        --white: #ffffff;
+        --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text-dark);
+      }
+      header {
+        background: var(--primary);
+        color: white;
+        padding: 12px 5%;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      nav { display: flex; gap: 20px; align-items: center; }
+      nav a { color: white; text-decoration: none; font-size: 14px; opacity: 0.9; }
+      .container { padding: 40px 5%; max-width: 1400px; margin: 0 auto; }
+
+      #loading {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(255, 255, 255, 0.9); z-index: 2000;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 20px; font-weight: bold; color: var(--text-dark);
+      }
+
+      .grid-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+      @media (max-width: 768px) { .grid-2col { grid-template-columns: 1fr; } }
+      
+      .card {
+        background: var(--white);
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+      }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e5e7eb; }
+      th { color: var(--text-light); font-weight: 600; }
+      
+      .badge { padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+      .badge-admin { background: #fee2e2; color: #ef4444; }
+      .badge-user { background: #dcfce7; color: #22c55e; }
+
+      .btn-green {
+        background: #2d8a57; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer;
+      }
+      .btn-green:disabled { background: #9ca3af; cursor: not-allowed; }
+      .input-field { padding: 8px; border: 1px solid #ccc; border-radius: 4px; width: 100%; box-sizing: border-box; }
+      
+      .map-container { height: 250px; width: 100%; border-radius: 8px; margin-bottom: 10px; z-index: 1; border: 1px solid #ccc; }
+    </style>
+  </head>
+  <body>
+    <div id="loading">Verifying Admin Privileges...</div>
+
+    <div id="validation-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
+        <div style="background:white; padding:30px; border-radius:12px; width:400px; max-width:90%; text-align:center;">
+            <h2 id="validation-title" style="margin-top:0; color:#ef4444;">Wait a minute!</h2>
+            <p id="validation-msg" style="margin-bottom:20px;"></p>
+            <button id="validation-btn" class="btn-green" onclick="document.getElementById('validation-modal').style.display='none'">Okay, let me change it</button>
+        </div>
+    </div>
+    <script>
+      {
+          const cachedEmail = localStorage.getItem('userEmail');
+          if (cachedEmail && cachedEmail.toLowerCase().endsWith('@admin.com')) {
+              document.getElementById('loading').style.display = 'none';
+          }
+      }
+    </script>
+
+    <!-- Confirm Modal -->
+    <div id="confirm-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
+        <div style="background:white; padding:30px; border-radius:12px; width:400px; max-width:90%; text-align:center;">
+            <h2 style="margin-top:0; color:#f59e0b;">Confirm Action</h2>
+            <p id="confirm-msg" style="margin-bottom:20px;"></p>
+            <div style="display:flex; justify-content:center; gap:10px;">
+                <button class="btn-green" id="confirm-yes-btn" style="background:#ef4444;">Yes, Delete</button>
+                <button class="btn-green" style="background:var(--text-light);" onclick="document.getElementById('confirm-modal').style.display='none'">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <header>
+      <div style="font-weight: bold; font-size: 1.2rem">⚙️ Admin Control Panel</div>
+      <nav>
+        <a href="/">Dashboard</a>
+        <a href="/map.html">Live Bin Status</a>
+        <a href="/routes.html">Collection Routes</a>
+        <button class="btn-green" id="logout-btn" style="background: #ef4444; margin-left: 15px">Logout</button>
+      </nav>
+    </header>
+
+    <div class="container">
+
+      <!-- Bin Management Row -->
+      <div class="grid-2col">
+        <div class="card">
+          <h3 style="margin-top: 0">Add New Bin</h3>
+          <p style="font-size: 13px; color: var(--text-light); margin-top: -10px;">Select location on the map</p>
+          <div id="map-add-bin" class="map-container"></div>
+          <form id="add-bin-form" style="display: flex; flex-direction: column; gap: 10px;">
+            <input type="text" id="bin-id" class="input-field" placeholder="Bin ID (e.g., B005)" required />
+            <input type="text" id="bin-location" class="input-field" placeholder="Location Label (e.g., Main Street)" required />
+            <div style="display: flex; gap: 10px">
+              <input type="number" id="bin-lat" class="input-field" placeholder="Latitude" step="any" required readonly style="background:#f9fafb;" />
+              <input type="number" id="bin-lng" class="input-field" placeholder="Longitude" step="any" required readonly style="background:#f9fafb;" />
+            </div>
+            <select id="bin-status" class="input-field" required>
+              <option value="Empty">Empty</option>
+              <option value="Half Full">Half Full</option>
+              <option value="Full">Full</option>
+            </select>
+            <button type="submit" class="btn-green">Add Bin</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top: 0">Update Bin Status</h3>
+          <form id="update-bin-form" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 15px;">
+            <select id="update-bin-id" class="input-field" required>
+                <option value="">Select Bin ID...</option>
+            </select>
+            <select id="update-bin-status" class="input-field" required>
+              <option value="Empty">Empty</option>
+              <option value="Half Full">Half Full</option>
+              <option value="Full">Full</option>
+            </select>
+            <button type="submit" class="btn-green">Update Status</button>
+          </form>
+          <hr style="border:0; border-top:1px solid #eee; margin: 15px 0;">
+          <h4 style="margin:0 0 10px 0;">Existing Bins</h4>
+          <div style="max-height: 200px; overflow-y: auto;">
+            <table style="font-size: 12px">
+              <thead>
+                <tr><th>ID</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody id="bins-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Route Management Row -->
+      <div class="grid-2col">
+        <div class="card">
+          <h3 style="margin-top: 0">Add Collection Route</h3>
+          <p style="font-size: 13px; color: var(--text-light); margin-top: -10px;">Click bins to add them to the route</p>
+          <div id="map-add-route" class="map-container"></div>
+          <form id="add-route-form" style="display: flex; flex-direction: column; gap: 10px;">
+            <input type="text" id="add-route-id" class="input-field" placeholder="Collection Route ID (e.g., 45)" required />
+            <input type="text" id="add-route-bins" class="input-field" placeholder="Selected Bins (comma-separated)" required readonly style="background:#f9fafb;" />
+            <button type="submit" class="btn-green">Create Route</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top: 0">Update Collection Route</h3>
+          <form id="update-route-form" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px;">
+            <select id="update-route-select" class="input-field" required>
+                <option value="">Select Route to Update...</option>
+            </select>
+            <p style="font-size: 13px; color: var(--text-light); margin: 0;">Click bins on the map to toggle inclusion</p>
+            <div id="map-update-route" class="map-container" style="height: 180px;"></div>
+            <input type="text" id="update-route-bins" class="input-field" placeholder="Selected Bins" required readonly style="background:#f9fafb;" />
+            <button type="submit" class="btn-green" id="update-route-btn" disabled>Update Route</button>
+          </form>
+          <hr style="border:0; border-top:1px solid #eee; margin: 15px 0;">
+          <h4 style="margin:0 0 10px 0;">Existing Routes</h4>
+          <ul id="routes-list" style="list-style: none; padding: 0; font-size: 13px; margin: 0; line-height: 2;"></ul>
+        </div>
+      </div>
+
+      <!-- Dispatch Row -->
+      <div class="grid-2col" style="margin-top:20px; max-width:50%;">
+        <div class="card">
+          <h3 style="margin-top: 0">Driver Dispatch</h3>
+          <p style="font-size: 13px; color: var(--text-light); margin-top: -10px;">Select a sequence and notify active drivers</p>
+          <form id="dispatch-driver-form" style="display: flex; flex-direction: column; gap: 10px;">
+            <select id="dispatch-route-select" class="input-field" required>
+                <option value="">Select Route to Dispatch...</option>
+            </select>
+            <button type="submit" class="btn-green" style="background:#3b82f6;">Dispatch Driver</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <script type="module">
+      import { auth, db } from "./firebase-config.js";
+      import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+      import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, getDocs, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+      const loadingOverlay = document.getElementById("loading");
+
+      const logoutBtn = document.getElementById("logout-btn");
+      
+      function showValidationModal(title, msg, isSuccess=false) {
+          document.getElementById('validation-title').textContent = title;
+          document.getElementById('validation-title').style.color = isSuccess ? '#22c55e' : '#ef4444';
+          document.getElementById('validation-msg').textContent = msg;
+          document.getElementById('validation-btn').textContent = isSuccess ? 'Close' : 'Okay, let me change it';
+          document.getElementById('validation-btn').onclick = () => {
+              document.getElementById('validation-modal').style.display = 'none';
+              if(isSuccess && title === "Access Denied") window.location.href = "/";
+          };
+          document.getElementById('validation-modal').style.display = 'flex';
+      }
+
+      function showConfirmModal(msg, onConfirm) {
+          document.getElementById('confirm-msg').textContent = msg;
+          document.getElementById('confirm-yes-btn').onclick = () => {
+              document.getElementById('confirm-modal').style.display = 'none';
+              onConfirm();
+          };
+          document.getElementById('confirm-modal').style.display = 'flex';
+      }
+
+      // Global state
+      let allBins = [];
+      let allRoutes = [];
+      let unsubBins = null;
+      let unsubRoutes = null;
+
+      window.addEventListener('beforeunload', () => { 
+        if(unsubBins) unsubBins(); 
+        if(unsubRoutes) unsubRoutes(); 
+      });
+      
+      // Leaflet Maps
+      let mapAddBin = L.map('map-add-bin').setView([17.4065, 78.4772], 12);
+      let mapAddRoute = L.map('map-add-route').setView([17.4065, 78.4772], 12);
+      let mapUpdateRoute = L.map('map-update-route').setView([17.4065, 78.4772], 12);
+
+      const tileConfig = ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }];
+      L.tileLayer(...tileConfig).addTo(mapAddBin);
+      L.tileLayer(...tileConfig).addTo(mapAddRoute);
+      L.tileLayer(...tileConfig).addTo(mapUpdateRoute);
+
+      // Fix formatting for Hidden Leaflet maps init
+      setTimeout(() => {
+          mapAddBin.invalidateSize();
+          mapAddRoute.invalidateSize();
+          mapUpdateRoute.invalidateSize();
+      }, 500);
+
+      onAuthStateChanged(auth, async (user) => {
+        if (!user) {
+            localStorage.removeItem('userEmail');
+            window.location.href = "/login.html"; 
+            return; 
+        }
+        localStorage.setItem('userEmail', user.email);
+        if (user.email && user.email.toLowerCase().endsWith("@admin.com")) {
+          loadingOverlay.style.display = "none";
+
+          setupBinManagement();
+          setupRouteManagement();
+        } else {
+          showValidationModal("Access Denied", "Access Denied. Admins only.", false);
+        }
+      });
+
+      logoutBtn.addEventListener("click", async () => {
+        localStorage.removeItem('userEmail');
+        await signOut(auth);
+        window.location.href = "/login.html";
+      });
+
+
+      function getStatusColor(status) {
+          if (status === 'Full') return '#ef4444';
+          if (status === 'Half Full') return '#facc15';
+          return '#22c55e';
+      }
+
+      function setupBinManagement() {
+        // Map Click to Add Bin
+        let addBinMarker = null;
+        mapAddBin.on('click', (e) => {
+            document.getElementById('bin-lat').value = e.latlng.lat;
+            document.getElementById('bin-lng').value = e.latlng.lng;
+            if(addBinMarker) mapAddBin.removeLayer(addBinMarker);
+            addBinMarker = L.marker(e.latlng).addTo(mapAddBin);
+        });
+
+        const addBinForm = document.getElementById("add-bin-form");
+        addBinForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const binId = document.getElementById("bin-id").value;
+          const locationLabel = document.getElementById("bin-location").value;
+          const lat = parseFloat(document.getElementById("bin-lat").value);
+          const lng = parseFloat(document.getElementById("bin-lng").value);
+          const status = document.getElementById("bin-status").value;
+
+          if (isNaN(lat) || isNaN(lng)) {
+              showValidationModal("Wait", "Please click on the map to set a location for the new bin first.");
+              return;
+          }
+
+          const existsId = allBins.find(b => b.binId.toLowerCase() === binId.toLowerCase());
+          if (existsId) {
+             showValidationModal("Duplicate Bin ID", `Bin ID "${binId}" already exists. Please use a different ID or update the existing bin from the "Update Bin Status" card.`);
+             return;
+          }
+          const existsLoc = allBins.find(b => !isNaN(b.latitude) && !isNaN(b.longitude) && Math.abs(b.latitude - lat) < 0.0001 && Math.abs(b.longitude - lng) < 0.0001);
+          if (existsLoc) {
+             showValidationModal("Duplicate Location", `A bin already exists at this exact location (Bin ID: ${existsLoc.binId}). Please click a different location on the map.`);
+             return;
+          }
+
+          try {
+            await setDoc(doc(db, "bins", binId), { 
+                binId: binId, 
+                latitude: lat, 
+                longitude: lng, 
+                locationLabel: locationLabel, 
+                status: status, 
+                createdAt: serverTimestamp() 
+            });
+            addBinForm.reset();
+            if(addBinMarker) mapAddBin.removeLayer(addBinMarker);
+            addBinMarker = null;
+            showValidationModal("Success", "Bin added successfully!", true);
+          } catch (error) { 
+            console.error(error);
+            showValidationModal("Error", "Error saving bin."); 
+          }
+        });
+
+        // Update Bin
+        const updateBinForm = document.getElementById("update-bin-form");
+        updateBinForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const binId = document.getElementById("update-bin-id").value;
+            const status = document.getElementById("update-bin-status").value;
+            if(!binId) return;
+            try {
+                await updateDoc(doc(db, "bins", binId), { status: status, updatedAt: serverTimestamp() });
+                updateBinForm.reset();
+                showValidationModal("Success", "Bin status updated successfully!", true);
+            } catch(err) { 
+                console.error(err);
+                showValidationModal("Error", "Error updating bin."); 
+            }
+        });
+
+        // Listen for Bins
+        unsubBins = onSnapshot(collection(db, "bins"), (snapshot) => {
+          allBins = [];
+          document.getElementById("bins-table-body").innerHTML = "";
+          const updateBinSelect = document.getElementById("update-bin-id");
+          const currentUpdateBinSelection = updateBinSelect.value;
+          updateBinSelect.innerHTML = '<option value="">Select Bin ID...</option>';
+
+          snapshot.forEach((docSnap) => {
+            const raw = docSnap.data();
+            const statusStr = (raw.status || "Empty").toLowerCase();
+            let normStatus = "Empty";
+            if (statusStr === "full") normStatus = "Full";
+            else if (statusStr === "half-full" || statusStr === "half full") normStatus = "Half Full";
+
+            const bin = {
+                binId: raw.binId || raw.id || docSnap.id,
+                latitude: raw.latitude !== undefined ? raw.latitude : raw.lat,
+                longitude: raw.longitude !== undefined ? raw.longitude : raw.lng,
+                status: normStatus,
+                locationLabel: raw.locationLabel || ""
+            };
+            allBins.push(bin);
+
+            // Populate table
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${bin.binId}</td>
+                <td><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${getStatusColor(bin.status)}; margin-right:5px;"></span>${bin.status}</td>
+                <td><button data-id="${docSnap.id}" class="delete-bin-btn" style="border:none; background:#ef4444; color:white; padding:4px 8px; border-radius:4px; font-size:11px; cursor:pointer;">Del</button></td>
+            `;
+            document.getElementById("bins-table-body").appendChild(tr);
+
+            // Populate dropdown
+            const opt = document.createElement('option');
+            opt.value = bin.binId; opt.textContent = `${bin.binId} (${bin.status})`;
+            updateBinSelect.appendChild(opt);
+          });
+          
+          updateBinSelect.value = currentUpdateBinSelection;
+
+          document.querySelectorAll(".delete-bin-btn").forEach((btn) => {
+            btn.addEventListener("click", (e) => {
+              const bId = e.target.getAttribute("data-id");
+              showConfirmModal(`Delete bin ${bId}?`, async () => {
+                  await deleteDoc(doc(db, "bins", bId));
+              });
+            });
+          });
+
+          refreshRouteMaps();
+        });
+      }
+
+      let addRouteSelectedBins = new Set();
+      let updateRouteSelectedBins = new Set();
+      let addRouteMarkers = [];
+      let updateRouteMarkers = [];
+      let addRoutePolyline = null;
+      let updateRoutePolyline = null;
+
+      function refreshRouteMaps() {
+          // Clear current markers and polylines
+          addRouteMarkers.forEach(m => mapAddRoute.removeLayer(m));
+          updateRouteMarkers.forEach(m => mapUpdateRoute.removeLayer(m));
+          addRouteMarkers = []; updateRouteMarkers = [];
+          
+          if(addRoutePolyline) mapAddRoute.removeLayer(addRoutePolyline);
+          if(updateRoutePolyline) mapUpdateRoute.removeLayer(updateRoutePolyline);
+
+          let addRouteLatLngs = [];
+          let updateRouteLatLngs = [];
+
+          // Collect coordinates in selection order
+          Array.from(addRouteSelectedBins).forEach(binId => {
+              const b = allBins.find(x => x.binId === binId);
+              if(b && !isNaN(b.latitude) && !isNaN(b.longitude)) addRouteLatLngs.push([b.latitude, b.longitude]);
+          });
+          
+          Array.from(updateRouteSelectedBins).forEach(binId => {
+              const b = allBins.find(x => x.binId === binId);
+              if(b && !isNaN(b.latitude) && !isNaN(b.longitude)) updateRouteLatLngs.push([b.latitude, b.longitude]);
+          });
+
+          // Draw the polylines
+          if (addRouteLatLngs.length > 1) {
+              addRoutePolyline = L.polyline(addRouteLatLngs, {
+                  color: '#8b5cf6', weight: 5, opacity: 0.9, dashArray: '10, 10'
+              }).addTo(mapAddRoute);
+          }
+          if (updateRouteLatLngs.length > 1) {
+              updateRoutePolyline = L.polyline(updateRouteLatLngs, {
+                  color: '#8b5cf6', weight: 5, opacity: 0.9, dashArray: '10, 10'
+              }).addTo(mapUpdateRoute);
+          }
+
+          allBins.forEach(bin => {
+              if (bin.latitude == null || bin.longitude == null || isNaN(bin.latitude) || isNaN(bin.longitude)) return;
+              
+              // Add Route Map Markers
+              const isSelectedAdd = addRouteSelectedBins.has(bin.binId);
+              const mAdd = L.circleMarker([bin.latitude, bin.longitude], {
+                  radius: isSelectedAdd ? 10 : 8,
+                  fillColor: isSelectedAdd ? '#3b82f6' : getStatusColor(bin.status),
+                  color: isSelectedAdd ? '#fff' : '#fff', weight: 2, opacity: 1, fillOpacity: 1
+              }).bindTooltip(bin.binId).addTo(mapAddRoute);
+              
+              mAdd.on('click', () => {
+                  if(addRouteSelectedBins.has(bin.binId)) addRouteSelectedBins.delete(bin.binId);
+                  else addRouteSelectedBins.add(bin.binId);
+                  document.getElementById('add-route-bins').value = Array.from(addRouteSelectedBins).join(', ');
+                  refreshRouteMaps();
+              });
+              addRouteMarkers.push(mAdd);
+
+              // Update Route Map Markers
+              const isSelectedUpdate = updateRouteSelectedBins.has(bin.binId);
+              const mUpdate = L.circleMarker([bin.latitude, bin.longitude], {
+                  radius: isSelectedUpdate ? 10 : 8,
+                  fillColor: isSelectedUpdate ? '#3b82f6' : getStatusColor(bin.status),
+                  color: isSelectedUpdate ? '#fff' : '#fff', weight: 2, opacity: 1, fillOpacity: 0.8
+              }).bindTooltip(bin.binId).addTo(mapUpdateRoute);
+              
+              mUpdate.on('click', () => {
+                  if(!document.getElementById('update-route-select').value) return; // Wait for route selection
+                  if(updateRouteSelectedBins.has(bin.binId)) updateRouteSelectedBins.delete(bin.binId);
+                  else updateRouteSelectedBins.add(bin.binId);
+                  document.getElementById('update-route-bins').value = Array.from(updateRouteSelectedBins).join(', ');
+                  refreshRouteMaps(); // redraw
+              });
+              updateRouteMarkers.push(mUpdate);
+          });
+      }
+
+      function setupRouteManagement() {
+        // Add Route
+        const addRouteForm = document.getElementById("add-route-form");
+        addRouteForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const routeName = document.getElementById("add-route-id").value;
+          const binsArray = Array.from(addRouteSelectedBins);
+          
+          const existsRoute = allRoutes.find(r => r.routeName.toLowerCase() === routeName.toLowerCase());
+          if (existsRoute) {
+              showValidationModal("Duplicate Route Name", `Route name "${routeName}" already exists. Please choose a different name or edit the existing route from the "Update Collection Route" card.`);
+              return;
+          }
+          
+          if(binsArray.length === 0) { showValidationModal("Warning", "Please select at least one bin on the map."); return; }
+          try {
+            await addDoc(collection(db, "routes"), { routeName: routeName, binSequence: binsArray, createdAt: serverTimestamp() });
+            addRouteForm.reset();
+            addRouteSelectedBins.clear();
+            refreshRouteMaps();
+            showValidationModal("Success", "Route added successfully!", true);
+          } catch (error) { 
+            console.error(error);
+            showValidationModal("Error", "Error saving route."); 
+          }
+        });
+
+        // Update Route Form
+        document.getElementById("update-route-select").addEventListener('change', (e) => {
+            const routeId = e.target.value;
+            const btn = document.getElementById("update-route-btn");
+            if(!routeId) {
+                updateRouteSelectedBins.clear();
+                document.getElementById('update-route-bins').value = '';
+                btn.disabled = true;
+            } else {
+                const rt = allRoutes.find(r => r.docId === routeId);
+                updateRouteSelectedBins = new Set(rt.binSequence || []);
+                document.getElementById('update-route-bins').value = (rt.binSequence || []).join(', ');
+                btn.disabled = false;
+            }
+            refreshRouteMaps();
+        });
+
+        document.getElementById("update-route-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const routeId = document.getElementById("update-route-select").value;
+          const binsArray = Array.from(updateRouteSelectedBins);
+          if(binsArray.length === 0) { showValidationModal("Warning", "Please select at least one bin."); return; }
+          try {
+            await updateDoc(doc(db, "routes", routeId), { binSequence: binsArray, updatedAt: serverTimestamp() });
+            document.getElementById("update-route-form").reset();
+            updateRouteSelectedBins.clear();
+            document.getElementById("update-route-btn").disabled = true;
+            refreshRouteMaps();
+            showValidationModal("Success", "Route updated successfully!", true);
+          } catch (error) { 
+            console.error(error);
+            showValidationModal("Error", "Error updating route."); 
+          }
+        });
+
+        // Dispatch Driver Form Submit
+        const dispatchForm = document.getElementById("dispatch-driver-form");
+        if (dispatchForm) {
+          dispatchForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const routeName = document.getElementById("dispatch-route-select").value;
+            if (!routeName) {
+              showValidationModal("Warning", "Please select a route to dispatch.");
+              return;
+            }
+            try {
+              await addDoc(collection(db, "active_dispatches"), {
+                routeId: routeName,
+                dispatchedAt: serverTimestamp(),
+                dispatchedBy: auth.currentUser ? auth.currentUser.email : "admin"
+              });
+              dispatchForm.reset();
+              showValidationModal("Dispatched!", `Driver for Route "${routeName}" has been notified successfully.`, true);
+            } catch (err) {
+              console.error("Dispatch failed:", err);
+              showValidationModal("Error", "Failed to send dispatch. Check Firestore permissions.");
+            }
+          });
+        }
+
+        // Listen for Routes
+        unsubRoutes = onSnapshot(collection(db, "routes"), (snapshot) => {
+          allRoutes = [];
+          document.getElementById("routes-list").innerHTML = "";
+          
+          const updateRouteSelect = document.getElementById("update-route-select");
+          const dispatchRouteSelect = document.getElementById("dispatch-route-select");
+          
+          const currentValue = updateRouteSelect.value;
+          const currentDispatchValue = dispatchRouteSelect ? dispatchRouteSelect.value : "";
+          
+          updateRouteSelect.innerHTML = '<option value="">Select Route to Update...</option>';
+          if(dispatchRouteSelect) dispatchRouteSelect.innerHTML = '<option value="">Select Route to Dispatch...</option>';
+
+          snapshot.forEach((docSnap) => {
+            const raw = docSnap.data();
+            const route = {
+                docId: docSnap.id,
+                routeName: raw.routeName || raw.name || docSnap.id,
+                binSequence: raw.binSequence || raw.bins || []
+            };
+            allRoutes.push(route);
+
+            const opt = document.createElement('option');
+            opt.value = docSnap.id; opt.textContent = route.routeName;
+            updateRouteSelect.appendChild(opt);
+
+            if(dispatchRouteSelect) {
+                const dOpt = document.createElement('option');
+                dOpt.value = route.routeName; dOpt.textContent = route.routeName;
+                dispatchRouteSelect.appendChild(dOpt);
+            }
+
+            const li = document.createElement("li");
+            li.style.borderBottom = "1px solid #eee";
+            li.style.padding = "5px 0";
+            li.innerHTML = `
+                <div style="display:flex; justify-content:space-between;">
+                    <strong>${route.routeName}</strong>
+                    <button data-id="${docSnap.id}" class="delete-route-btn" style="border:none; color:#ef4444; background:transparent; font-size:12px; cursor:pointer;">[Delete]</button>
+                </div>
+                <div style="color:#6b7280; font-size:11px;">Bins: ${(route.binSequence || []).join(", ")}</div>
+            `;
+            document.getElementById("routes-list").appendChild(li);
+          });
+          updateRouteSelect.value = currentValue;
+          if(dispatchRouteSelect) dispatchRouteSelect.value = currentDispatchValue;
+
+          // Delete Route Logic
+          document.querySelectorAll(".delete-route-btn").forEach((btn) => {
+            btn.addEventListener("click", (e) => {
+              const rId = e.target.getAttribute("data-id");
+              showConfirmModal(`Delete route ${rId}?`, async () => {
+                  await deleteDoc(doc(db, "routes", rId));
+                  if(updateRouteSelect.value === rId) {
+                      updateRouteSelect.value = "";
+                      updateRouteSelect.dispatchEvent(new Event('change'));
+                  }
+              });
+            });
+          });
+        });
+      }
+    </script>
+  </body>
+</html>

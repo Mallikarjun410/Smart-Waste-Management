@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collection Routes - Smart Waste Management</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 12px 5%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        nav {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        nav a {
+            color: white;
+            text-decoration: none;
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        .sidebar {
+            width: 320px;
+            background: var(--white);
+            padding: 20px;
+            box-shadow: var(--shadow);
+            overflow-y: auto;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        .sidebar h3 {
+            margin-top: 0;
+        }
+
+        .route-btn {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 10px;
+            border: 1px solid #e5e7eb;
+            background: var(--white);
+            border-radius: 8px;
+            cursor: pointer;
+            text-align: left;
+            font-size: 14px;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        .route-btn:hover {
+            background: #f9fafb;
+        }
+
+        .route-btn.active {
+            border-color: var(--primary);
+            background: #f0fdf4;
+        }
+
+        .details {
+            font-size: 12px;
+            font-weight: normal;
+            color: #6b7280;
+        }
+
+        #map {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+        }
+
+        .truck-icon {
+            font-size: 20px;
+            background: none;
+            border: none;
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <div style="font-weight:bold;font-size:1.2rem;">🚚 Collection Routes</div>
+        <nav>
+            <a href="/">Dashboard</a>
+            <a href="/map.html">Live Bin Status</a>
+            <a href="/routes.html"
+                style="background:#f59e0b; padding:8px 15px; border-radius:20px; font-weight:bold;">Collection
+                Routes</a>
+            <button class="admin-btn" id="admin-nav-btn" onclick="window.location.href='/admin.html'"
+                style="display:none;background:#f59e0b; padding:8px 15px; border-radius:20px; font-weight:bold; color:white; border:none; cursor:pointer;">Admin
+                Panel</button>
+        </nav>
+    </header>
+    <script>
+        {
+            const cachedEmail = localStorage.getItem('userEmail');
+            if (cachedEmail) {
+                if (/^bin[\w#]+@swm\.com$/.test(cachedEmail.toLowerCase())) {
+                    window.location.href = '/sweeper-dashboard.html';
+                } else if (/^driver[\w#]+@swm\.com$/.test(cachedEmail.toLowerCase())) {
+                    window.location.href = '/driver-dashboard.html';
+                } else if (cachedEmail.toLowerCase().endsWith('@gmail.com')) {
+                    window.location.href = '/user-dashboard.html';
+                } else if (cachedEmail.toLowerCase().endsWith('@admin.com')) {
+                    const adminBtn = document.getElementById('admin-nav-btn');
+                    if (adminBtn) adminBtn.style.display = 'inline-block';
+                }
+            }
+        }
+    </script>
+
+    <div class="main-container">
+        <div class="sidebar">
+            <h3>Select Operating Zone</h3>
+            <p style="font-size:13px; color:#6b7280; margin-bottom:20px;">Choose a collection zone to view the garbage
+                truck's assigned path for today synced from Admin Panel.</p>
+        </div>
+
+        <div id="map"></div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script type="module">
+        import { auth, db } from './firebase-config.js';
+        import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        let map = L.map('map').setView([17.4065, 78.4772], 12);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+
+        let allBins = [];
+        let allRoutes = [];
+        let currentRouteLayer = null;
+        let currentMarkers = [];
+        let activeRouteId = null;
+
+        const depotIcon = L.divIcon({ html: '🏢', className: 'truck-icon', iconSize: [24, 24], iconAnchor: [12, 12] });
+        const dumpIcon = L.divIcon({ html: '⚠️', className: 'truck-icon', iconSize: [24, 24], iconAnchor: [12, 12] });
+
+        function getStatusColor(status) {
+            if (status === 'Full') return '#ef4444'; // red
+            if (status === 'Half Full') return '#facc15'; // yellow
+            return '#22c55e'; // green
+        }
+
+        window.drawZone = function (zoneId) {
+            activeRouteId = zoneId;
+
+            document.querySelectorAll('.route-btn').forEach(btn => btn.classList.remove('active'));
+            const btnId = 'btn-' + zoneId.replace(/\s+/g, '-');
+            const btn = document.getElementById(btnId);
+            if (btn) btn.classList.add('active');
+
+            if (currentRouteLayer) map.removeLayer(currentRouteLayer);
+            currentMarkers.forEach(m => map.removeLayer(m));
+            currentMarkers = [];
+
+            const route = allRoutes.find(r => r.routeName === zoneId);
+            if (!route || !route.binSequence || route.binSequence.length === 0) return;
+
+            const routePoints = [];
+
+            route.binSequence.forEach(binId => {
+                const bin = allBins.find(b => b.binId === binId);
+                if (bin && bin.latitude != null && bin.longitude != null && !isNaN(bin.latitude) && !isNaN(bin.longitude)) {
+                    routePoints.push(bin); // push the entire bin object to use its status
+                }
+            });
+
+            if (routePoints.length === 0) return;
+
+            const latLngs = [];
+
+            // Center map to middle of the route initially
+            const midPoint = routePoints[Math.floor(routePoints.length / 2)];
+            map.setView([midPoint.latitude, midPoint.longitude], 13);
+
+            routePoints.forEach((bin, index) => {
+                latLngs.push([bin.latitude, bin.longitude]);
+
+                let marker;
+                if (index === 0) {
+                    marker = L.marker([bin.latitude, bin.longitude], { icon: depotIcon }).bindPopup(`<b>Start Route at: ${bin.binId}</b>`);
+                } else if (index === routePoints.length - 1) {
+                    marker = L.marker([bin.latitude, bin.longitude], { icon: dumpIcon }).bindPopup(`<b>End Route at: ${bin.binId}</b>`);
+                } else {
+                    marker = L.circleMarker([bin.latitude, bin.longitude], {
+                        radius: 8, fillColor: getStatusColor(bin.status), color: '#ffffff', weight: 2, opacity: 1, fillOpacity: 1
+                    }).bindPopup(`<b>${bin.binId}</b><br>Stop #${index + 1}<br>Status: ${bin.status}`);
+                }
+                marker.addTo(map);
+                currentMarkers.push(marker);
+            });
+
+            if (currentMarkers.length > 0) {
+                const group = new L.featureGroup(currentMarkers);
+                map.fitBounds(group.getBounds(), { padding: [50, 50], maxZoom: 16 });
+            }
+
+            // Draw dotted lined route as requested
+            currentRouteLayer = L.polyline(latLngs, {
+                color: '#3b82f6', weight: 5, opacity: 0.8, lineJoin: 'round', dashArray: '10, 10'
+            }).addTo(map);
+            currentRouteLayer.bringToBack();
+        }
+
+        // Subscribe to DB continuously to ensure it doesn't get removed after exiting admin panel
+        const unsubBins = onSnapshot(collection(db, "bins"), (snapshot) => {
+            allBins = [];
+            snapshot.forEach(docSnap => {
+                const raw = docSnap.data();
+                const statusStr = (raw.status || "Empty").toLowerCase();
+                let normStatus = "Empty";
+                if (statusStr === "full") normStatus = "Full";
+                else if (statusStr === "half-full" || statusStr === "half full") normStatus = "Half Full";
+
+                const bin = {
+                    binId: raw.binId || raw.id || "Unknown",
+                    latitude: raw.latitude !== undefined ? raw.latitude : raw.lat,
+                    longitude: raw.longitude !== undefined ? raw.longitude : raw.lng,
+                    status: normStatus,
+                    locationLabel: raw.locationLabel || ""
+                };
+                allBins.push(bin);
+            });
+            if (activeRouteId) window.drawZone(activeRouteId);
+        });
+
+        const unsubRoutes = onSnapshot(collection(db, "routes"), (snapshot) => {
+            allRoutes = [];
+            snapshot.forEach(docSnap => {
+                const raw = docSnap.data();
+                const route = {
+                    docId: docSnap.id,
+                    routeName: raw.routeName || raw.name || docSnap.id,
+                    binSequence: raw.binSequence || raw.bins || []
+                };
+                allRoutes.push(route);
+            });
+
+            // Render UI buttons
+            const sidebar = document.querySelector('.sidebar');
+            sidebar.innerHTML = `
+            <h3>Select Collection Route</h3>
+            <p style="font-size:13px; color:#6b7280; margin-bottom:20px;">Choose a collection zone to view the garbage truck's assigned path for today synced from Admin Panel.</p>
+        `;
+
+            allRoutes.forEach((route, index) => {
+                const btnId = 'btn-' + route.routeName.replace(/\s+/g, '-');
+                const isActive = (activeRouteId === route.routeName) || (index === 0 && !activeRouteId);
+                if (index === 0 && !activeRouteId) activeRouteId = route.routeName;
+
+                const btn = document.createElement('button');
+                btn.className = `route-btn ${isActive ? 'active' : ''}`;
+                btn.id = btnId;
+                btn.onclick = () => window.drawZone(route.routeName);
+                const stopsCount = route.binSequence ? route.binSequence.length : 0;
+                btn.innerHTML = `
+                <div><div>${route.routeName}</div><div class="details">${stopsCount} assigned stops</div></div><span>📍</span>
+            `;
+                sidebar.appendChild(btn);
+            });
+
+            if (activeRouteId) window.drawZone(activeRouteId);
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (unsubBins) unsubBins();
+            if (unsubRoutes) unsubRoutes();
+        });
+
+        const adminNavBtn = document.getElementById('admin-nav-btn');
+        if (adminNavBtn) {
+            onAuthStateChanged(auth, (user) => {
+                if (user && /^bin[\w#]+@swm\.com$/.test(user.email.toLowerCase())) {
+                    window.location.href = '/sweeper-dashboard.html';
+                } else if (user && /^driver[\w#]+@swm\.com$/.test(user.email.toLowerCase())) {
+                    window.location.href = '/driver-dashboard.html';
+                } else if (user && user.email && user.email.toLowerCase().endsWith('@admin.com')) {
+                    adminNavBtn.style.display = 'inline-block';
+                } else {
+                    adminNavBtn.style.display = 'none';
+                }
+            });
+        }
+    </script>
+
+</body>
+
+</html>

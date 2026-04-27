@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Dashboard - Smart Waste Management</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --secondary: #1e5e3a;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --text-light: #6b7280;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); display: flex; flex-direction: column; height: 100vh; }
+        header { background: var(--primary); color: white; padding: 12px 5%; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+        
+        .main-container { display: flex; flex: 1; padding: 20px 5%; gap: 20px; overflow: hidden; }
+        @media (max-width: 768px) { .main-container { flex-direction: column; overflow-y: auto; } }
+
+        .card { background: var(--white); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; width: 100%; flex: 1; }
+        
+        .card-header { padding: 15px 20px; background: #f9fafb; border-bottom: 1px solid #e5e7eb; font-weight: bold; color: var(--primary); }
+        .card-body { padding: 20px; overflow-y: auto; flex: 1; display:flex; flex-direction:column; }
+        
+        #map { flex: 1; width: 100%; min-height: 300px; border-radius:8px; border:1px solid #e5e7eb;}
+        
+        .truck-icon { font-size: 20px; background: none; border: none; }
+
+        .btn-logout { background: #ef4444; color: white; border: none; padding: 8px 15px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        .btn-pick { background: var(--primary); color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 13px; font-weight: bold; cursor: pointer; }
+        .btn-pick:disabled { background: #9ca3af; cursor: not-allowed; }
+
+        .bin-list-item { display: flex; justify-content: space-between; align-items: center; padding: 15px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 10px; background: #fff; }
+        .bin-list-item h4 { margin: 0 0 5px 0; }
+        .bin-list-item p { margin: 0; font-size: 13px; color: var(--text-light); }
+        .status-badge { padding: 4px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; margin-left: 10px; }
+        .status-full { background: #fee2e2; color: #ef4444; }
+        .status-half { background: #fef08a; color: #a16207; }
+        .status-empty { background: #dcfce7; color: #166534; }
+
+        #loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.9); z-index: 2000; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold; color: var(--text-dark); }
+        #error-msg { text-align: center; color: var(--text-light); font-style: italic; padding: 20px; }
+    </style>
+</head>
+<body>
+    <div id="loading">Verifying Driver Profile...</div>
+
+    <header>
+        <div style="font-weight:bold;font-size:1.2rem;">🚚 Driver Dashboard | Route ID: <span id="route-id-display">...</span></div>
+        <button class="btn-logout" id="logout-btn">Logout</button>
+    </header>
+
+    <div class="main-container">
+        <!-- MAP CARD -->
+        <div class="card" style="flex:2;">
+            <div class="card-header">Active Route Map</div>
+            <div class="card-body">
+                <div id="map"></div>
+            </div>
+        </div>
+
+        <div style="flex:1; display:flex; flex-direction:column; gap:20px;">
+            <!-- DISPATCH ALERTS CARD -->
+            <div class="card" style="flex:none;">
+                <div class="card-header" style="background:#eff6ff; color:#1d4ed8; border-bottom-color:#bfdbfe;">Dispatch Alerts 🚨</div>
+                <div class="card-body" id="dispatch-alerts-list" style="padding:15px;">
+                    <div style="color:var(--text-light); text-align:center; font-size:13px;">No active dispatches.</div>
+                </div>
+            </div>
+
+            <!-- BIN STATUS CARD -->
+            <div class="card" style="flex:1;">
+                <div class="card-header">Bin Picking Status</div>
+                <div class="card-body" id="bin-picking-list">
+                    <div id="error-msg">Fetching route data...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script type="module">
+        import { auth, db } from './firebase-config.js';
+        import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const loadingOverlay = document.getElementById('loading');
+        const logoutBtn = document.getElementById('logout-btn');
+        const routeIdDisplay = document.getElementById('route-id-display');
+        const binPickingList = document.getElementById('bin-picking-list');
+
+        let currentDriverRouteId = null;
+        let map = L.map('map').setView([17.4065, 78.4772], 12);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+
+        let allBins = [];
+        let activeRoute = null;
+        let currentRouteLayer = null;
+        let currentMarkers = [];
+
+        const depotIcon = L.divIcon({ html: '🏢', className: 'truck-icon', iconSize: [24,24], iconAnchor: [12,12] });
+        const dumpIcon = L.divIcon({ html: '⚠️', className: 'truck-icon', iconSize: [24,24], iconAnchor: [12,12] });
+
+        function getStatusColor(status) {
+            if (status === 'Full') return '#ef4444';
+            if (status === 'Half Full') return '#facc15';
+            return '#22c55e';
+        }
+
+        function getBadgeClass(status) {
+            if (status === 'Full') return 'status-full';
+            if (status === 'Half Full') return 'status-half';
+            return 'status-empty';
+        }
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                window.location.href = '/login.html';
+                return;
+            }
+
+            // Extract ID: driver#id@swm.com
+            const emailMatch = user.email.match(/^driver([\w#]+)@swm\.com$/i);
+            if (emailMatch && emailMatch[1]) {
+                currentDriverRouteId = emailMatch[1].replace('#', '');
+                routeIdDisplay.textContent = currentDriverRouteId;
+                loadingOverlay.style.display = 'none';
+                
+                // Initialize map size properly
+                setTimeout(() => map.invalidateSize(), 500);
+                
+                renderDashboard();
+                if(typeof renderDispatches === 'function') renderDispatches();
+            } else {
+                window.location.href = '/';
+            }
+        });
+
+        logoutBtn.addEventListener('click', async () => {
+            await signOut(auth);
+            localStorage.removeItem('userEmail');
+            window.location.href = '/login.html';
+        });
+
+        // 1. Listen to Bins
+        const unsubBins = onSnapshot(collection(db, "bins"), (snapshot) => {
+            allBins = [];
+            snapshot.forEach(docSnap => {
+                const raw = docSnap.data();
+                const statusStr = (raw.status || "Empty").toLowerCase();
+                let normStatus = "Empty";
+                if (statusStr === "full") normStatus = "Full";
+                else if (statusStr === "half-full" || statusStr === "half full") normStatus = "Half Full";
+
+                allBins.push({
+                    docId: docSnap.id,
+                    binId: raw.binId || raw.id || "Unknown",
+                    latitude: raw.latitude !== undefined ? raw.latitude : raw.lat,
+                    longitude: raw.longitude !== undefined ? raw.longitude : raw.lng,
+                    status: normStatus,
+                    locationLabel: raw.locationLabel || ""
+                });
+            });
+            renderDashboard();
+        });
+
+        // 2. Listen to Routes
+        const unsubRoutes = onSnapshot(collection(db, "routes"), (snapshot) => {
+            activeRoute = null;
+            snapshot.forEach(docSnap => {
+                const raw = docSnap.data();
+                const rName = raw.routeName || raw.name || docSnap.id;
+                // Match based on RouteName == ID exactly (e.g. 45 == 45)
+                if(rName.toLowerCase() === currentDriverRouteId.toLowerCase()) {
+                    activeRoute = {
+                        docId: docSnap.id,
+                        routeName: rName,
+                        binSequence: raw.binSequence || raw.bins || []
+                    };
+                }
+            });
+            renderDashboard();
+        });
+
+        // 3. Listen to Active Dispatches
+        const alertsList = document.getElementById('dispatch-alerts-list');
+        let currentDispatches = [];
+
+        function renderDispatches() {
+            alertsList.innerHTML = '';
+            let found = false;
+            
+            if (!currentDriverRouteId) return;
+
+            currentDispatches.forEach(docSnap => {
+                const raw = docSnap.data();
+                if(raw.routeId && raw.routeId.toLowerCase() === currentDriverRouteId.toLowerCase()) {
+                    found = true;
+                    
+                    const alertItem = document.createElement('div');
+                    alertItem.style.background = '#dbeafe';
+                    alertItem.style.border = '1px solid #93c5fd';
+                    alertItem.style.padding = '10px';
+                    alertItem.style.borderRadius = '6px';
+                    alertItem.style.display = 'flex';
+                    alertItem.style.flexDirection = 'column';
+                    alertItem.style.gap = '8px';
+                    
+                    alertItem.innerHTML = `
+                        <div style="font-weight:bold; color:#1e3a8a; font-size:14px;">Incoming Dispatch Request!</div>
+                        <div style="font-size:13px; color:#1e40af;">You have been dispatched to fulfill Route ${raw.routeId}. Please head to the start location.</div>
+                        <button class="btn-green" id="dismiss-alert-${docSnap.id}" style="width:100%; padding:6px; font-size:12px; background:#3b82f6; border-radius:4px;">Acknowledge / Dismiss</button>
+                    `;
+                    
+                    alertsList.appendChild(alertItem);
+                    
+                    document.getElementById(`dismiss-alert-${docSnap.id}`).addEventListener('click', async () => {
+                        try {
+                            await deleteDoc(doc(db, "active_dispatches", docSnap.id));
+                        } catch(e) {
+                            console.error("Failed to dismiss dispatch", e);
+                        }
+                    });
+                }
+            });
+            
+            if(!found) {
+                alertsList.innerHTML = '<div style="color:var(--text-light); text-align:center; font-size:13px;">No active dispatches.</div>';
+            }
+        }
+
+        const unsubDispatches = onSnapshot(collection(db, "active_dispatches"), (snapshot) => {
+            currentDispatches = [];
+            snapshot.forEach(docSnap => currentDispatches.push(docSnap));
+            renderDispatches();
+        });
+
+        function renderDashboard() {
+            if(!currentDriverRouteId) return;
+
+            binPickingList.innerHTML = '';
+
+            if(!activeRoute) {
+                binPickingList.innerHTML = '<div id="error-msg">No active route found for ID: ' + currentDriverRouteId + '. Please contact your administrator.</div>';
+                if(currentRouteLayer) map.removeLayer(currentRouteLayer);
+                currentMarkers.forEach(m => map.removeLayer(m));
+                currentMarkers = [];
+                return;
+            }
+
+            if(!activeRoute.binSequence || activeRoute.binSequence.length === 0) {
+                binPickingList.innerHTML = '<div id="error-msg">Your route has no assigned bins today.</div>';
+                return;
+            }
+
+            // Draw Map
+            if (currentRouteLayer) map.removeLayer(currentRouteLayer);
+            currentMarkers.forEach(m => map.removeLayer(m));
+            currentMarkers = [];
+
+            const routePoints = [];
+            activeRoute.binSequence.forEach(binId => {
+                const bin = allBins.find(b => b.binId === binId);
+                if (bin) routePoints.push(bin);
+            });
+
+            if (routePoints.length === 0) return;
+
+            const latLngs = [];
+            routePoints.forEach((bin, index) => {
+                if (bin.latitude == null || bin.longitude == null || isNaN(bin.latitude) || isNaN(bin.longitude)) return;
+                latLngs.push([bin.latitude, bin.longitude]);
+
+                let marker;
+                if (index === 0) {
+                    marker = L.marker([bin.latitude, bin.longitude], {icon: depotIcon}).bindPopup(`<b>Start: ${bin.binId}</b>`);
+                } else if (index === routePoints.length - 1) {
+                    marker = L.marker([bin.latitude, bin.longitude], {icon: dumpIcon}).bindPopup(`<b>End: ${bin.binId}</b>`);
+                } else {
+                    marker = L.circleMarker([bin.latitude, bin.longitude], {
+                        radius: 8, fillColor: getStatusColor(bin.status), color: '#ffffff', weight: 2, opacity: 1, fillOpacity: 1
+                    }).bindPopup(`<b>${bin.binId}</b><br>Status: ${bin.status}`);
+                }
+                marker.addTo(map);
+                currentMarkers.push(marker);
+
+                // Render List Item
+                const item = document.createElement('div');
+                item.className = 'bin-list-item';
+                
+                const locText = bin.locationLabel ? ` - ${bin.locationLabel}` : '';
+                const isPicked = bin.status === 'Empty';
+
+                item.innerHTML = `
+                    <div>
+                        <h4>Stop #${index+1}: Bin ${bin.binId} <span class="status-badge ${getBadgeClass(bin.status)}">${bin.status}</span></h4>
+                        <p>Coordinates: ${bin.latitude.toFixed(4)}, ${bin.longitude.toFixed(4)}${locText}</p>
+                    </div>
+                    <button class="btn-pick" ${isPicked ? 'disabled' : ''} id="btn-pick-${bin.docId}">
+                        ${isPicked ? 'Picked ✔' : 'Mark as Picked'}
+                    </button>
+                `;
+                binPickingList.appendChild(item);
+
+                if(!isPicked) {
+                    item.querySelector(`#btn-pick-${bin.docId}`).addEventListener('click', () => handleMarkPicked(bin));
+                }
+            });
+
+            if (currentMarkers.length > 0) {
+                const group = new L.featureGroup(currentMarkers);
+                map.fitBounds(group.getBounds(), { padding: [50, 50], maxZoom: 16 });
+                currentRouteLayer = L.polyline(latLngs, {
+                    color: '#3b82f6', weight: 5, opacity: 0.8, lineJoin: 'round', dashArray: '10, 10'
+                }).addTo(map);
+                currentRouteLayer.bringToBack();
+            }
+        }
+
+        async function handleMarkPicked(bin) {
+            const btn = document.getElementById(`btn-pick-${bin.docId}`);
+            if(btn) { btn.disabled = true; btn.textContent = 'Updating...'; }
+
+            try {
+                // 1. Update bin status to Empty
+                await updateDoc(doc(db, "bins", bin.docId), { 
+                    status: "Empty", 
+                    updatedAt: serverTimestamp() 
+                });
+
+                // 2. Alert admin
+                await addDoc(collection(db, "alerts"), {
+                    binId: bin.binId,
+                    requestedStatus: "Picked Up",
+                    userEmail: auth.currentUser.email,
+                    timestamp: serverTimestamp()
+                });
+
+                // 3. Log Recent Activity
+                const locText = bin.locationLabel ? ` (${bin.locationLabel})` : '';
+                await addDoc(collection(db, "activities"), {
+                    message: `Bin ${bin.binId} Collected${locText} by Route ${currentDriverRouteId}`,
+                    timestamp: serverTimestamp()
+                });
+                
+            } catch (err) {
+                console.error("Failed to mark as picked", err);
+                if(btn) { btn.disabled = false; btn.textContent = 'Mark as Picked'; }
+                alert("Failed to update status. Check permissions or network.");
+            }
+        }
+
+        window.addEventListener('beforeunload', () => { 
+            if(unsubBins) unsubBins(); 
+            if(unsubRoutes) unsubRoutes(); 
+            if(unsubDispatches) unsubDispatches();
+        });
+
+    </script>
+</body>
+</html>

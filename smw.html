@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Waste Management System</title>
+
+<style>
+:root{
+--primary:#2d8a57;
+--secondary:#1e5e3a;
+--bg:#f3f4f6;
+--text-dark:#1f2937;
+--text-light:#6b7280;
+--white:#ffffff;
+--shadow:0 4px 6px -1px rgba(0,0,0,0.1);
+}
+
+body{
+margin:0;
+font-family:'Segoe UI',system-ui,sans-serif;
+background:var(--bg);
+color:var(--text-dark);
+}
+
+/* HEADER */
+header{
+background:var(--primary);
+color:white;
+padding:12px 5%;
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+
+nav{
+display:flex;
+gap:20px;
+align-items:center;
+}
+
+nav a{
+color:white;
+text-decoration:none;
+font-size:14px;
+opacity:0.9;
+}
+
+.admin-btn{
+background:var(--secondary);
+border:1px solid rgba(255,255,255,0.2);
+padding:5px 15px;
+border-radius:20px;
+color:white;
+cursor:pointer;
+}
+
+/* BANNER */
+.banner{
+background:linear-gradient(120deg,#e0f2fe 0%,#dcfce7 100%);
+margin:20px 5%;
+border-radius:15px;
+padding:40px;
+display:flex;
+align-items:center;
+border:1px solid #d1fae5;
+}
+
+.banner-text h1{
+font-size:2.2rem;
+color:#1e3a8a;
+margin:0;
+}
+
+.banner-text p{
+font-size:1.1rem;
+color:#4b5563;
+margin:10px 0 25px 0;
+}
+
+.btn-green{
+background:var(--primary);
+color:white;
+border:none;
+padding:12px 25px;
+border-radius:8px;
+font-weight:bold;
+cursor:pointer;
+}
+
+/* GRID */
+.container{
+padding:0 5% 40px 5%;
+display:grid;
+grid-template-columns:repeat(4,1fr);
+gap:20px;
+}
+
+.card{
+background:var(--white);
+padding:20px;
+border-radius:12px;
+box-shadow:var(--shadow);
+}
+
+.main-col{
+grid-column:span 3;
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:20px;
+}
+
+.side-col{
+grid-column:span 1;
+display:flex;
+flex-direction:column;
+gap:20px;
+}
+
+.full-width{
+grid-column:span 2;
+}
+
+/* STATS */
+.stat-card{
+display:flex;
+align-items:center;
+gap:15px;
+}
+
+.stat-val{
+font-size:24px;
+font-weight:800;
+display:block;
+}
+
+.stat-label{
+font-size:11px;
+font-weight:bold;
+color:var(--text-light);
+text-transform:uppercase;
+}
+
+/* CHART */
+.chart-box{
+display:flex;
+align-items:center;
+gap:30px;
+}
+
+canvas{
+background:#fff;
+border-radius:50%;
+}
+
+/* LEGEND */
+.legend-item{
+display:flex;
+justify-content:space-between;
+padding:8px;
+background:#f9fafb;
+margin-bottom:5px;
+border-radius:5px;
+font-size:14px;
+}
+
+.dot{
+height:8px;
+width:8px;
+border-radius:50%;
+display:inline-block;
+margin-right:8px;
+}
+
+/* LISTS */
+.list{
+list-style:none;
+padding:0;
+margin:0;
+}
+
+.list li{
+padding:12px 0;
+border-bottom:1px solid #eee;
+font-size:13px;
+}
+
+.map-placeholder{
+height:150px;
+background:#e5e7eb;
+border-radius:8px;
+display:flex;
+align-items:center;
+justify-content:center;
+color:#9ca3af;
+font-style:italic;
+margin-top:15px;
+}
+
+/* RESPONSIVE */
+@media(max-width:1024px){
+.container{
+grid-template-columns:1fr;
+}
+.main-col,.side-col{
+grid-column:span 1;
+grid-template-columns:1fr;
+}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<div style="font-weight:bold;font-size:1.2rem;cursor:pointer;" onclick="window.location.reload();">♻️ Smart Waste Management System</div>
+<nav>
+<a href="#">Dashboard</a>
+<a href="#">Bin Status</a>
+<a href="#">Collection Routes</a>
+<button class="admin-btn">Admin Panel ▼</button>
+</nav>
+</header>
+
+<div class="banner">
+<div class="banner-text">
+<h1>Efficient Waste Management for a Cleaner City</h1>
+<p>Monitor & Optimize Waste Collection in Real-Time</p>
+<button class="btn-green">Get Started</button>
+</div>
+</div>
+
+<div class="container">
+
+<!-- STATS -->
+<div class="card stat-card">
+<span style="font-size:30px">🗑️</span>
+<div>
+<span class="stat-label">Total Bins</span>
+<span class="stat-val">58</span>
+</div>
+</div>
+
+<div class="card stat-card">
+<span style="font-size:30px">🔴</span>
+<div>
+<span class="stat-label">Full Bins</span>
+<span class="stat-val" style="color:#ef4444">12</span>
+</div>
+</div>
+
+<div class="card stat-card">
+<span style="font-size:30px">🚚</span>
+<div>
+<span class="stat-label">Pickups Today</span>
+<span class="stat-val" style="color:#22c55e">18</span>
+</div>
+</div>
+
+<div class="card stat-card">
+<span style="font-size:30px">🔔</span>
+<div>
+<span class="stat-label">Alerts</span>
+<span class="stat-val" style="color:#f59e0b">5</span>
+</div>
+</div>
+
+<!-- MAIN -->
+<div class="main-col">
+
+<div class="card full-width">
+<h3>Bin Status Overview</h3>
+
+<div class="chart-box">
+
+<canvas id="pieChart" width="200" height="200"></canvas>
+
+<div style="flex:1">
+<div class="legend-item"><span><span class="dot" style="background:#22c55e"></span>Empty</span><b>34%</b></div>
+<div class="legend-item"><span><span class="dot" style="background:#facc15"></span>Half Full</span><b>45%</b></div>
+<div class="legend-item"><span><span class="dot" style="background:#ef4444"></span>Full</span><b>21%</b></div>
+</div>
+
+</div>
+</div>
+
+<div class="card full-width">
+<h3>Collection Route Map</h3>
+<div class="map-placeholder">Optimized Route Visualization Map</div>
+<button class="btn-green" style="margin-top:15px;padding:8px 15px;font-size:12px">View Routes</button>
+</div>
+
+</div>
+
+<!-- SIDE -->
+<div class="side-col">
+
+<div class="card">
+<h3>Live Updates</h3>
+<ul class="list">
+<li><span class="dot" style="background:#ef4444"></span><b> Bin #23:</b> Overflowing - Downtown</li>
+<li><span class="dot" style="background:#f59e0b"></span><b> Bin #17:</b> 75% Full - Central Park</li>
+<li><span class="dot" style="background:#22c55e"></span><b> Bin #35:</b> Needs Pickup - West Zone</li>
+</ul>
+</div>
+
+<div class="card">
+<h3>Recent Activity</h3>
+<ul class="list" id="activity-list">
+<li>Bin #45 Collected - 10 mins ago</li>
+<li>Bin #12 Scheduled for Pickup</li>
+<li>Bin #19 Cleared - 1 hour ago</li>
+</ul>
+</div>
+
+</div>
+
+</div>
+
+<script>
+/* PIE CHART DATA */
+const data=[34,45,21];
+const colors=["#22c55e","#facc15","#ef4444"];
+const labels=["34%","45%","21%"];
+
+const canvas=document.getElementById("pieChart");
+const ctx=canvas.getContext("2d");
+let total=data.reduce((a,b)=>a+b,0);
+let startAngle=0;
+
+data.forEach((value,index)=>{
+let sliceAngle=(value/total)*2*Math.PI;
+ctx.beginPath();
+ctx.moveTo(100,100);
+ctx.arc(100,100,100,startAngle,startAngle+sliceAngle);
+ctx.closePath();
+ctx.fillStyle=colors[index];
+ctx.fill();
+
+/* TEXT */
+let midAngle=startAngle+sliceAngle/2;
+let x=100+60*Math.cos(midAngle);
+let y=100+60*Math.sin(midAngle);
+ctx.fillStyle=index==1?"#000":"#fff";
+ctx.font="bold 14px Arial";
+ctx.textAlign="center";
+ctx.fillText(labels[index],x,y);
+
+startAngle+=sliceAngle;
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add New Bin - Smart Waste Management</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --secondary: #1e5e3a;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --text-light: #6b7280;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text-dark); }
+        header { background: var(--primary); color: white; padding: 12px 5%; display: flex; justify-content: space-between; align-items: center; }
+        nav { display: flex; gap: 20px; align-items: center; }
+        nav a { color: white; text-decoration: none; font-size: 14px; opacity: 0.9; }
+        
+        .container { padding: 40px 5%; max-width: 800px; margin: 0 auto; }
+        .card { background: var(--white); padding: 30px; border-radius: 12px; box-shadow: var(--shadow); }
+        
+        .form-group { margin-bottom: 20px; }
+        .form-group label { display: block; margin-bottom: 8px; font-weight: bold; font-size: 14px; }
+        .input-field { padding: 10px; border: 1px solid #ccc; border-radius: 6px; width: 100%; box-sizing: border-box; font-size: 15px; }
+        
+        .btn-green { background: var(--primary); color: white; border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: bold; width: 100%; transition: 0.2s; }
+        .btn-green:hover { background: var(--secondary); }
+
+        .map-container { height: 350px; width: 100%; border-radius: 8px; margin-bottom: 10px; z-index: 1; border: 1px solid #ccc; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div style="font-weight:bold;font-size:1.2rem;">📍 Add New Bin Location</div>
+    <nav>
+        <a href="/">Dashboard</a>
+        <a href="/map.html">Live Bin Status</a>
+        <a href="/routes.html">Collection Routes</a>
+    </nav>
+</header>
+
+<div id="validation-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
+    <div style="background:white; padding:30px; border-radius:12px; width:400px; max-width:90%; text-align:center;">
+        <h2 id="validation-title" style="margin-top:0; color:#ef4444;">Wait a minute!</h2>
+        <p id="validation-msg" style="margin-bottom:20px;"></p>
+        <button id="validation-btn" class="btn-green" onclick="document.getElementById('validation-modal').style.display='none'">Okay, let me change it</button>
+    </div>
+</div>
+
+<div class="container">
+    <div class="card">
+        <h2 style="margin-top:0; color:var(--primary); text-align: center;">Register a New Bin</h2>
+        <p style="text-align: center; color: var(--text-light); margin-bottom: 25px;">Please select the exact location on the map where the new bin is placed.</p>
+        
+        <div class="form-group">
+            <label>1. Select Location on Map *</label>
+            <div id="map-add-bin" class="map-container"></div>
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <input type="number" id="bin-lat" class="input-field" placeholder="Latitude" step="any" required readonly style="background:#f9fafb;" />
+                <input type="number" id="bin-lng" class="input-field" placeholder="Longitude" step="any" required readonly style="background:#f9fafb;" />
+            </div>
+            <p id="map-error" style="color: #ef4444; font-size: 13px; margin-top: 5px; display: none;">Please click on the map to set a location.</p>
+        </div>
+
+        <form id="user-add-bin-form">
+            <div class="form-group">
+                <label for="bin-id">2. Assign Bin ID *</label>
+                <input type="text" id="bin-id" class="input-field" placeholder="e.g., B105" required />
+            </div>
+
+            <div class="form-group">
+                <label for="bin-location">3. Location Description *</label>
+                <input type="text" id="bin-location" class="input-field" placeholder="e.g., Central Park Entrance" required />
+            </div>
+
+            <div class="form-group">
+                <label for="bin-status">4. Initial Status</label>
+                <select id="bin-status" class="input-field" required>
+                    <option value="Empty" selected>Empty</option>
+                    <option value="Half Full">Half Full</option>
+                    <option value="Full">Full</option>
+                </select>
+            </div>
+
+            <button type="submit" class="btn-green" id="submit-btn" disabled>Add Bin to System</button>
+        </form>
+    </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+<script type="module">
+    import { auth, db } from "./firebase-config.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+    import { doc, setDoc, onSnapshot, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    let currentUser = null;
+    let allBins = [];
+    let mapMarkers = [];
+
+    function getStatusColor(status) {
+        if (status === 'Full') return '#ef4444';
+        if (status === 'Half Full') return '#facc15';
+        return '#22c55e';
+    }
+
+    const unsubBins = onSnapshot(collection(db, "bins"), (snapshot) => {
+        allBins = [];
+        // Delay referencing mapAddBin until it is initialized natively below, wait this won't work perfectly.
+        // Let's just wrap marker clearing logic.
+        if (typeof mapAddBin !== 'undefined') {
+            mapMarkers.forEach(m => mapAddBin.removeLayer(m));
+        }
+        mapMarkers = [];
+        snapshot.forEach(docSnap => {
+            const raw = docSnap.data();
+            const statusStr = (raw.status || "Empty").toLowerCase();
+            let normStatus = "Empty";
+            if (statusStr === "full") normStatus = "Full";
+            else if (statusStr === "half-full" || statusStr === "half full") normStatus = "Half Full";
+
+            const bin = {
+                binId: raw.binId || raw.id || "Unknown",
+                latitude: raw.latitude !== undefined ? raw.latitude : raw.lat,
+                longitude: raw.longitude !== undefined ? raw.longitude : raw.lng,
+                status: normStatus,
+                locationLabel: raw.locationLabel || ""
+            };
+            allBins.push(bin);
+            if (typeof mapAddBin !== 'undefined' && bin.latitude != null && bin.longitude != null && !isNaN(bin.latitude) && !isNaN(bin.longitude)) {
+                const m = L.circleMarker([bin.latitude, bin.longitude], {
+                    radius: 8, fillColor: getStatusColor(bin.status), color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.8
+                }).bindTooltip(bin.binId).addTo(mapAddBin);
+                mapMarkers.push(m);
+            }
+        });
+    });
+
+    window.addEventListener('beforeunload', () => { if(unsubBins) unsubBins(); });
+
+    function showValidationModal(title, msg, isSuccess = false) {
+        document.getElementById('validation-title').textContent = title;
+        document.getElementById('validation-title').style.color = isSuccess ? '#22c55e' : '#ef4444';
+        document.getElementById('validation-msg').textContent = msg;
+        
+        const btn = document.getElementById('validation-btn');
+        if (isSuccess) {
+            btn.textContent = 'Go to Dashboard';
+            btn.onclick = () => window.location.href = '/';
+        } else {
+            btn.textContent = 'Okay, let me change it';
+            btn.onclick = () => document.getElementById('validation-modal').style.display = 'none';
+        }
+        
+        document.getElementById('validation-modal').style.display = 'flex';
+    }
+
+    onAuthStateChanged(auth, (user) => {
+        if (!user) {
+            // Must be logged in to add a bin
+            window.location.href = "/login.html";
+        } else {
+            currentUser = user;
+        }
+    });
+
+    // Initialize Map pointing to Hyderabad
+    let mapAddBin = L.map('map-add-bin').setView([17.4065, 78.4772], 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapAddBin);
+
+    let addBinMarker = null;
+    const submitBtn = document.getElementById("submit-btn");
+    const mapError = document.getElementById("map-error");
+
+    mapAddBin.on('click', (e) => {
+        document.getElementById('bin-lat').value = e.latlng.lat;
+        document.getElementById('bin-lng').value = e.latlng.lng;
+        
+        if(addBinMarker) mapAddBin.removeLayer(addBinMarker);
+        addBinMarker = L.marker(e.latlng, { draggable: true }).addTo(mapAddBin);
+        
+        addBinMarker.on('dragend', function (event) {
+            var marker = event.target;
+            var position = marker.getLatLng();
+            document.getElementById('bin-lat').value = position.lat;
+            document.getElementById('bin-lng').value = position.lng;
+        });
+        
+        // Enable submit once location is picked
+        submitBtn.disabled = false;
+        mapError.style.display = 'none';
+    });
+
+    const addBinForm = document.getElementById("user-add-bin-form");
+    addBinForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        
+        const lat = parseFloat(document.getElementById("bin-lat").value);
+        const lng = parseFloat(document.getElementById("bin-lng").value);
+        
+        if (isNaN(lat) || isNaN(lng)) {
+            mapError.style.display = 'block';
+            return;
+        }
+
+        const binId = document.getElementById("bin-id").value;
+        const locationLabel = document.getElementById("bin-location").value;
+        const status = document.getElementById("bin-status").value;
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving...";
+
+        if (isNaN(lat) || isNaN(lng)) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Add Bin to System";
+            showValidationModal("Wait", "Please click on the map to set a location for the new bin first.");
+            return;
+        }
+
+        const existsId = allBins.find(b => b.binId.toLowerCase() === binId.toLowerCase());
+        if (existsId) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Add Bin to System";
+            showValidationModal("Duplicate Bin ID", `Bin ID "${binId}" already exists. Please use a different ID.`);
+            return;
+        }
+        
+        const existsLoc = allBins.find(b => !isNaN(b.latitude) && !isNaN(b.longitude) && Math.abs(b.latitude - lat) < 0.0001 && Math.abs(b.longitude - lng) < 0.0001);
+        if (existsLoc) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Add Bin to System";
+            showValidationModal("Duplicate Location", `A bin already exists at this exact location (Bin ID: ${existsLoc.binId}). Please click a different location on the map.`);
+            return;
+        }
+
+        try {
+            await setDoc(doc(db, "bins", binId), { 
+                binId: binId, 
+                latitude: lat, 
+                longitude: lng, 
+                locationLabel: locationLabel,
+                status: status, 
+                addedBy: currentUser ? currentUser.email : 'Unknown',
+                createdAt: serverTimestamp() 
+            });
+            showValidationModal("Success!", "Bin added successfully! It will now appear on the maps.", true);
+        } catch (error) { 
+            console.error(error);
+            showValidationModal("Error", "Error saving bin to database.");
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Add Bin to System";
+        }
+    });
+</script>
+
+</body>
+</html>

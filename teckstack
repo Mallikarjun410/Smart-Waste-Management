@@ -1,0 +1,22 @@
+1. Front-end 🖥️
+Your application is built with a lightweight, fast, and modern static web stack.
+
+Core Languages: HTML5, Vanilla Cascading Style Sheets (CSS), and Vanilla JavaScript (using modern ES Modules for imports).
+Maps & Geospatial: Leaflet.js integrated with OpenStreetMap tiles to render the interactive bin locations and collection routing lines.
+Data Visualization: Chart.js for rendering the dynamic circular "Bin Status Overview" pie chart on the dashboard.
+Architecture: Specifically configured as a lightweight Single Page Application (SPA) that runs entirely in the user's browser.
+2. Back-end ⚙️
+Your application leverages a Serverless (BaaS - Backend as a Service) architecture. Instead of running a traditional backend like Node.js or Python, it uses cloud services.
+
+Platform: Firebase Authentication
+Functionality: It securely handles user identity, login credentials, session persistence, and role-based access control (differentiating standard users from @admin.com users) entirely through Google's cloud infrastructure.
+3. Database 🗄️
+Database Engine: Firebase Cloud Firestore
+Type: NoSQL Document Database.
+Functionality: It uniquely stores your users, bins (including latitude, longitude, and status), and routes data collections. By using tools like onSnapshot(), the database instantly streams real-time data to your frontend, eliminating the need to ever refresh the page to see newly updated garbage data.
+4. Recommended Deployment Platforms 🚀
+Because your entire front-end is static (HTML/CSS/JS) and your backend/database is securely handled by Firebase, you have several excellent free hosting options:
+
+Firebase Hosting (Top Recommendation): Since you are already fully integrated into the Firebase ecosystem (Firestore & Auth), deploying via Firebase Hosting is the most seamless and secure method.
+Vercel / Netlify: Highly optimized, zero-configuration platforms specifically designed to serve static frontend code (like your app.html or index.html) automatically every time you push a change to a GitHub repository.
+GitHub Pages: A simple, totally free solution if your project code lives in a public GitHub repository.

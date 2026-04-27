@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Smart Waste Management</title>
+    <style>
+        :root {
+            --primary: #2d8a57;
+            --secondary: #1e5e3a;
+            --bg: #f3f4f6;
+            --text-dark: #1f2937;
+            --white: #ffffff;
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text-dark);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+
+        .login-container {
+            background: var(--white);
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .login-container h2 {
+            margin-top: 0;
+            color: var(--primary);
+            text-align: center;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+
+        .btn-green {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px;
+            width: 100%;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        .btn-green:hover {
+            background: var(--secondary);
+        }
+
+        .toggle-form {
+            text-align: center;
+            margin-top: 15px;
+            font-size: 14px;
+            color: #4b5563;
+        }
+
+        .toggle-form a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        #error-msg {
+            color: #ef4444;
+            font-size: 14px;
+            text-align: center;
+            margin-bottom: 15px;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="login-container">
+        <h2 id="form-title">Sign In</h2>
+        <div id="error-msg"></div>
+        <form id="auth-form">
+            <div class="form-group" id="name-group" style="display:none;">
+                <label for="name">Full Name</label>
+                <input type="text" id="name" placeholder="John Doe">
+            </div>
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" required placeholder="name@example.com">
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <div style="position: relative;">
+                    <input type="password" id="password" required placeholder="••••••••" style="padding-right: 40px;">
+                    <span id="toggle-password" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); cursor: pointer; color: #6b7280; display: flex; align-items: center;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                    </span>
+                </div>
+            </div>
+            <div class="form-group" id="remember-group" style="display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="remember-me" style="width:auto; margin:0;" checked>
+                <label for="remember-me" style="margin:0; font-weight:normal;">Remember me</label>
+            </div>
+            <button type="submit" class="btn-green" id="submit-btn">Sign In</button>
+        </form>
+        <div class="toggle-form">
+            <span id="toggle-text">Don't have an account? </span>
+            <a id="toggle-link">Sign Up</a>
+        </div>
+    </div>
+
+    <script type="module">
+        import { auth, db } from './firebase-config.js';
+        import {
+            signInWithEmailAndPassword,
+            createUserWithEmailAndPassword,
+            onAuthStateChanged,
+            setPersistence,
+            browserLocalPersistence,
+            browserSessionPersistence
+        } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        let isLogin = true;
+
+        const formTitle = document.getElementById('form-title');
+        const submitBtn = document.getElementById('submit-btn');
+        const toggleText = document.getElementById('toggle-text');
+        const toggleLink = document.getElementById('toggle-link');
+        const nameGroup = document.getElementById('name-group');
+        const rememberGroup = document.getElementById('remember-group');
+        const authForm = document.getElementById('auth-form');
+        const errorMsg = document.getElementById('error-msg');
+
+        const togglePassword = document.getElementById('toggle-password');
+        const passwordInput = document.getElementById('password');
+
+        togglePassword.addEventListener('click', () => {
+            const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
+            passwordInput.setAttribute('type', type);
+            if (type === 'text') {
+                togglePassword.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                        <line x1="1" y1="1" x2="23" y2="23"></line>
+                    </svg>
+                `;
+            } else {
+                togglePassword.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                `;
+            }
+        });
+
+        // Check if already logged in (Optimistic UI)
+        {
+            const cachedEmail = localStorage.getItem('userEmail');
+            if (cachedEmail) {
+                if (cachedEmail.toLowerCase().endsWith('@admin.com')) {
+                    window.location.href = '/admin.html';
+                } else if (/^bin[\w#]+@swm\.com$/.test(cachedEmail.toLowerCase())) {
+                    window.location.href = '/sweeper-dashboard.html';
+                } else if (/^driver[\w#]+@swm\.com$/.test(cachedEmail.toLowerCase())) {
+                    window.location.href = '/driver-dashboard.html';
+                } else if (cachedEmail.toLowerCase().endsWith('@gmail.com')) {
+                    window.location.href = '/user-dashboard.html';
+                } else {
+                    window.location.href = '/';
+                }
+            }
+        }
+
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                localStorage.setItem('userEmail', user.email);
+                // Check if admin based on email
+                if (user.email && user.email.toLowerCase().endsWith('@admin.com')) {
+                    window.location.href = '/admin.html';
+                } else if (user.email && /^bin[\w#]+@swm\.com$/.test(user.email.toLowerCase())) {
+                    window.location.href = '/sweeper-dashboard.html';
+                } else if (user.email && /^driver[\w#]+@swm\.com$/.test(user.email.toLowerCase())) {
+                    window.location.href = '/driver-dashboard.html';
+                } else if (user.email && user.email.toLowerCase().endsWith('@gmail.com')) {
+                    window.location.href = '/user-dashboard.html';
+                } else {
+                    window.location.href = '/';
+                }
+            } else {
+                localStorage.removeItem('userEmail');
+            }
+        });
+
+        toggleLink.addEventListener('click', () => {
+            isLogin = !isLogin;
+            if (isLogin) {
+                formTitle.textContent = "Sign In";
+                submitBtn.textContent = "Sign In";
+                toggleText.textContent = "Don't have an account? ";
+                toggleLink.textContent = "Sign Up";
+                nameGroup.style.display = "none";
+                rememberGroup.style.display = "flex";
+            } else {
+                formTitle.textContent = "Sign Up";
+                submitBtn.textContent = "Sign Up";
+                toggleText.textContent = "Already have an account? ";
+                toggleLink.textContent = "Sign In";
+                nameGroup.style.display = "block";
+                rememberGroup.style.display = "none";
+            }
+            errorMsg.style.display = 'none';
+        });
+
+        authForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorMsg.style.display = 'none';
+            submitBtn.disabled = true;
+
+            const email = document.getElementById('email').value.trim().toLowerCase();
+            const password = document.getElementById('password').value;
+            const name = document.getElementById('name').value;
+            const rememberMe = document.getElementById('remember-me').checked;
+
+            try {
+                if (isLogin) {
+                    const persistence = rememberMe ? browserLocalPersistence : browserSessionPersistence;
+                    await setPersistence(auth, persistence);
+                    const userCredential = await signInWithEmailAndPassword(auth, email, password);
+                    localStorage.setItem('userEmail', userCredential.user.email);
+                    // Auth state observer will redirect
+                } else {
+                    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+                    const user = userCredential.user;
+
+                    // Add user to firestore (ignoring errors if firestore isn't set up fully)
+                    try {
+                        const role = email.endsWith('@admin.com') ? 'admin' : 'user';
+                        await setDoc(doc(db, "users", user.uid), {
+                            name: name,
+                            email: email,
+                            role: role,
+                            createdAt: new Date()
+                        });
+                    } catch (fsError) {
+                        console.error("Firestore Error:", fsError);
+                    }
+
+                    // Auth state observer will redirect
+                    localStorage.setItem('userEmail', user.email);
+                }
+            } catch (error) {
+                errorMsg.textContent = error.message;
+                errorMsg.style.display = 'block';
+                submitBtn.disabled = false;
+            }
+        });
+
+    </script>
+
+</body>
+
+</html>
